@@ -1,98 +1,64 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/andrewdotdev/zynx/master/assets/zynx.png" alt="Zynx logo" width="180">
+  <img src="assets/zynx-banner.png" alt="Zynx" width="960">
 </p>
 
-> **Warning:**
-> This is an early development release. APIs may change, REST support is limited,
-> and the project is not yet recommended for production use.
+<p align="center">An async Rust library for building Discord bots.</p>
 
-## Run from source
+Zynx connects to Discord's Gateway and routes events to typed handlers. REST
+support is currently focused on sending and replying to messages.
 
-Install the current stable Rust toolchain, then run these commands from the
-workspace root:
+> **Early development:** APIs may change, and Zynx is not recommended for
+> production use yet.
+
+## Try the example
+
+You need a stable Rust toolchain and a Discord bot token. From the repository
+root:
 
 ```sh
 cp .env.example .env
-# Set DISCORD_TOKEN in .env to your bot token.
+# Add your token to .env as DISCORD_TOKEN=...
 cargo run -p zynx --example zynx-example --features examples
 ```
 
-The example responds to `!ping` in guild channels. Enable the **Message Content
-Intent** for your bot in the Discord Developer Portal and grant it permission to
-view the channel and send messages. Keep your token out of source control.
+The example replies to `!ping` and requests all Gateway intents. Enable the
+privileged intents it needs in the Discord Developer Portal, including
+**Message Content Intent**, and grant the bot permission to view and send
+messages in the channel. Keep your token private.
 
-The workspace uses Rust edition 2024. CI tests current stable Rust; an older
-minimum supported Rust version is not currently guaranteed.
+## Handle a message
 
-## Minimal bot
+Register a handler on a `Client` to respond to Gateway events:
 
-For a separate project, depend on this checkout and Tokio:
-
-```toml
-[dependencies]
-zynx = { path = "../zynx/zynx" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-```
-
-Adjust the path to the runtime crate in your local checkout. The example below
-reads `DISCORD_TOKEN` from the process environment; the bundled example also
-loads it from `.env`.
-
-```rust,no_run
-use zynx::{client::Client, models::gateway::GatewayIntents};
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let token = std::env::var("DISCORD_TOKEN")?;
-    let intents = GatewayIntents::GUILDS
-        | GatewayIntents::GUILD_MESSAGES
-        | GatewayIntents::MESSAGE_CONTENT;
-    let mut client = Client::new(token, intents);
-    client.on_message_create(|ctx, _message| async move {
-        if !ctx.is_bot() && ctx.text() == "!ping" {
-            if let Err(error) = ctx.reply("Pong!").await {
-                eprintln!("Could not reply: {error}");
-            }
+```rust,ignore
+client.on_message_create(|ctx, _message| async move {
+    if !ctx.is_bot() && ctx.text() == "!ping" {
+        if let Err(error) = ctx.reply("Pong!").await {
+            eprintln!("Could not reply: {error}");
         }
-    });
-    client.login().await?;
-    Ok(())
-}
+    }
+});
 ```
 
-You can alternatively register free async functions with the re-exported macro.
-Parameter types must be explicit; no direct `inventory` or `serde_json` dependency
-is needed to use the macro:
+For a complete runnable setup, see [`zynx/examples`](zynx/examples).
 
-```rust
-use zynx::prelude::*;
+Use typed async event handlers (or the `#[event_handler]` macro), automatic
+Gateway reconnect and session resume, and helpers for sending or replying to
+messages.
 
-#[event_handler]
-async fn on_ready(ctx: Ctx) {
-    println!("Logged in as {}", ctx.user().username);
-}
-```
-
-## Looking forward to implement
-
-- Caching, sharding/session-start budgeting, a complete REST client, builders,
-  and voice transport.
+Caching, sharding, a complete REST client, and voice support are not available
+yet.
 
 ## Development
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features
-cargo test --workspace --all-targets
 cargo test --workspace --all-targets --all-features
-cargo test --workspace --doc --all-features
-RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags -D rustdoc::bare_urls" cargo doc --workspace --no-deps --all-features
 ```
 
-Tests use in-memory WebSockets and local mock HTTP servers; no bot token or
-Discord connection is required. The crate README examples are compiled as
-documentation tests.
+Tests use local mocks; they don't need a bot token or a Discord connection.
 
-See the repository's [contribution guide](https://github.com/andrewdotdev/zynx/blob/master/CONTRIBUTING.md).
-The runtime and macros use Apache-2.0; the adapted API models retain their MIT
-license and upstream attribution. See [NOTICE](https://github.com/andrewdotdev/zynx/blob/master/NOTICE.md).
+See the [contribution guide](CONTRIBUTING.md) to get involved. The runtime and
+macros are Apache-2.0 licensed; adapted API models retain their MIT license and
+upstream attribution. Details are in [NOTICE](NOTICE.md).

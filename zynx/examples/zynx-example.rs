@@ -3,9 +3,9 @@ mod events;
 #[cfg(feature = "examples")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use dotenvy::dotenv;
     use zynx::client::Client;
     use zynx::models::gateway::GatewayIntents;
-    use dotenvy::dotenv;
 
     dotenv().ok();
     let token = std::env::var("DISCORD_TOKEN")?;

@@ -1,10 +1,10 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::zynx::log::Log;
 use crate::gateway::{self, Gateway};
 use crate::http::Http;
 use crate::log;
+use crate::zynx::log::Log;
 
 use crate::framework::context::{Context, Ctx};
 use crate::framework::router::Router;

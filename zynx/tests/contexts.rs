@@ -1,10 +1,8 @@
-use zynx::{
-    framework::events, http::Http, models::gateway::GatewayDispatchEvents, prelude::*,
-};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
+use zynx::{framework::events, http::Http, models::gateway::GatewayDispatchEvents, prelude::*};
 
 static SINGLE: AtomicUsize = AtomicUsize::new(0);
 static DOUBLE: AtomicUsize = AtomicUsize::new(0);
