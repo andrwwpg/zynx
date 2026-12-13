@@ -109,7 +109,7 @@ async fn open(
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config =
-        ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+        ClientConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
             .with_safe_default_protocol_versions()
             .map_err(anyhow::Error::from)?
             .with_root_certificates(roots)

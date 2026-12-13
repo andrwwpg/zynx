@@ -1,6 +1,6 @@
-use zynx::models::{gateway::*, payloads::*, rest::*, voice::*};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use zynx::models::{gateway::*, payloads::*, rest::*, voice::*};
 
 fn decode<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).unwrap()
