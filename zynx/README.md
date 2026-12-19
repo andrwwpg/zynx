@@ -17,9 +17,16 @@ cp .env.example .env
 cargo run -p zynx --example zynx-example --features examples
 ```
 
-The example responds to `!ping` in guild channels. Enable the **Message Content
-Intent** for your bot in the Discord Developer Portal and grant it permission to
-view the channel and send messages. Keep your token out of source control.
+Enable **Message Content Intent** and grant **View Channel** and **Send Messages**.
+Try `!ping` for replies, `!api` for REST, `!channel` for cache and `!shard` for
+the current shard. See the [command handlers](https://github.com/andrwwpg/zynx/blob/master/zynx/examples/events/message_create.rs).
+
+For voice, grant **Connect** and **Speak** and run the command below.
+Send `!beep` in a voice channel's text chat to hear a half-second tone.
+
+```sh
+cargo run -p zynx --example zynx-example --features examples,voice
+```
 
 The workspace uses Rust edition 2024. CI tests current stable Rust; an older
 minimum supported Rust version is not currently guaranteed.

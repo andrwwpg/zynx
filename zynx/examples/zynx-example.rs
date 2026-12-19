@@ -10,10 +10,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenv().ok();
     let token = std::env::var("DISCORD_TOKEN")?;
 
-    let intents = GatewayIntents::all();
+    let intents = GatewayIntents::GUILDS
+        | GatewayIntents::GUILD_MESSAGES
+        | GatewayIntents::GUILD_MESSAGE_REACTIONS
+        | GatewayIntents::MESSAGE_CONTENT;
+    #[cfg(feature = "voice")]
+    let intents = intents | GatewayIntents::GUILD_VOICE_STATES;
     let mut client = Client::new(&token, intents);
 
-    client.login().await?;
+    client.login_sharded(None).await?;
     Ok(())
 }
 
