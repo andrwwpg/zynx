@@ -45,9 +45,9 @@ Use typed async event handlers (or the `#[event_handler]` macro), automatic
 Gateway reconnect and session resume, and helpers for sending or replying to
 messages.
 
-Handlers can read Gateway state with `ctx.cache()` and use the Twilight REST
-client through `ctx.http().rest()`. Use `client.login_sharded(None)` for the
-recommended shard count. The optional `voice` feature adds Songbird audio.
+Handlers can read Gateway state with `ctx.cache()` and call Discord REST
+routes through `ctx.http()`. Use `client.login_sharded(None)` for the
+recommended shard count. The optional `voice` feature sends Opus audio.
 See the [crate guide](zynx/README.md#rest-and-cache) for setup and examples.
 
 ## Development

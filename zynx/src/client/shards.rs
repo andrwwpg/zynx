@@ -1,163 +1,192 @@
-use super::Client;
-use crate::framework::context::{Context, Ctx};
-use crate::models::gateway::{GatewayDispatch, GatewayOpcodes};
-use futures_util::{StreamExt, future::try_join_all};
-use serde_json::value::RawValue;
+use super::{Client, Context, Ctx, Gateway};
+use crate::gateway::ws;
+use serde::Deserialize;
 use std::{sync::Arc, time::Duration};
-use twilight_gateway::{ConfigBuilder, Intents, Message, create_iterator, queue::InMemoryQueue};
+use tokio::{
+    sync::Mutex,
+    time::{Instant, sleep_until},
+};
 
-fn dispatch(text: &str) -> Option<GatewayDispatch<Box<RawValue>>> {
-    let event: GatewayDispatch<Box<RawValue>> = serde_json::from_str(text).ok()?;
-    (event.op == GatewayOpcodes::Dispatch).then_some(event)
+#[derive(Deserialize)]
+struct GatewayInfo {
+    shards: u32,
+    session_start_limit: Limit,
+}
+#[derive(Deserialize)]
+struct Limit {
+    remaining: u32,
+    reset_after: u64,
+    max_concurrency: u32,
 }
 
-#[cfg(feature = "voice")]
-async fn forward_voice(
-    manager: &songbird::Songbird,
-    event: &GatewayDispatch<Box<RawValue>>,
-    text: String,
-) {
-    use crate::models::gateway::GatewayDispatchEvents::{VoiceServerUpdate, VoiceStateUpdate};
-    use twilight_gateway::EventTypeFlags as Flags;
-    if matches!(event.t, VoiceStateUpdate | VoiceServerUpdate)
-        && let Ok(Some(update)) =
-            twilight_gateway::parse(text, Flags::VOICE_STATE_UPDATE | Flags::VOICE_SERVER_UPDATE)
-    {
-        manager.process(&update.into()).await;
+/// A bucket serializes IDENTIFY for shard IDs with the same remainder.
+pub(super) struct Group {
+    total: u32,
+    buckets: Vec<Mutex<Instant>>,
+    budget: Mutex<(u32, Instant)>,
+}
+
+impl Group {
+    fn new(info: GatewayInfo, count: Option<u32>) -> anyhow::Result<Self> {
+        let limit = info.session_start_limit;
+        let total = count.unwrap_or(info.shards);
+        anyhow::ensure!(
+            total > 0 && limit.max_concurrency > 0,
+            "invalid shard count or concurrency"
+        );
+        let now = Instant::now();
+        Ok(Self {
+            total,
+            buckets: (0..limit.max_concurrency.min(total))
+                .map(|_| Mutex::new(now))
+                .collect(),
+            budget: Mutex::new((
+                limit.remaining,
+                now + Duration::from_millis(limit.reset_after),
+            )),
+        })
+    }
+
+    async fn reserve(&self, client: &Client) -> anyhow::Result<()> {
+        let mut budget = self.budget.lock().await;
+        while budget.0 == 0 {
+            sleep_until(budget.1).await;
+            let info: GatewayInfo = client.ctx.http().get("/gateway/bot").await?;
+            let limit = info.session_start_limit;
+            *budget = (
+                limit.remaining,
+                Instant::now() + Duration::from_millis(limit.reset_after.max(1000)),
+            );
+        }
+        budget.0 -= 1;
+        Ok(())
+    }
+
+    pub(super) async fn connect(&self, client: &Client, id: u32) -> anyhow::Result<Gateway> {
+        let mut next = self.buckets[id as usize % self.buckets.len()].lock().await;
+        sleep_until(*next).await;
+        self.reserve(client).await?;
+        let result = ws::connect_shard(
+            &client.token,
+            client.intents.clone(),
+            Some([id, self.total]),
+        )
+        .await;
+        *next = Instant::now() + Duration::from_secs(5);
+        result
     }
 }
+
 impl Client {
-    /// Run Discord's recommended shard count or an explicit nonzero count.
-    /// Each shard preserves handler order and shares REST, cache and identify limits.
+    /// Start a group using Discord's recommendation or a positive shard count.
     pub async fn login_sharded(&mut self, count: Option<u32>) -> anyhow::Result<()> {
         anyhow::ensure!(count != Some(0), "shard count must be positive");
-        let http = self.ctx.http();
-        let rest = http.rest();
-        let info = rest.gateway().authed().await?.model().await?;
-        let total = count.unwrap_or(info.shards);
-        let limit = info.session_start_limit;
-        let queue = InMemoryQueue::new(
-            limit.max_concurrency,
-            limit.remaining,
-            Duration::from_millis(limit.reset_after),
-            limit.total,
-        );
-        let config = ConfigBuilder::new(
-            self.token.clone(),
-            Intents::from_bits_retain(self.intents.bits()),
-        )
-        .queue(queue)
-        .build();
-        let shards: Vec<_> =
-            create_iterator(0..total, total, config, |_, builder| builder.build()).collect();
+        let group = Group::new(self.ctx.http().get("/gateway/bot").await?, count)?;
+        let workers = (0..group.total).map(|id| self.run_shard(id, &group));
+        tokio::select! {
+            result = futures_util::future::try_join_all(workers) => result.map(|_| ()),
+            signal = tokio::signal::ctrl_c() => Ok(signal?),
+        }
+    }
 
-        let context = Context::new(http.clone());
+    async fn run_shard(&self, id: u32, group: &Group) -> anyhow::Result<()> {
+        let context = Context {
+            shard: Some([id, group.total]),
+            ..(*self.ctx.inner).clone()
+        };
         #[cfg(feature = "voice")]
         let context = if self
             .intents
             .contains(crate::models::gateway::GatewayIntents::GUILD_VOICE_STATES)
         {
-            let user = rest.current_user().await?.model().await?;
-            let senders = shards
-                .iter()
-                .map(|s| (s.id().number(), s.sender()))
-                .collect();
-            let map = songbird::shards::TwilightMap::new(senders);
             Context {
-                voice: Some(Arc::new(songbird::Songbird::twilight(
-                    Arc::new(map),
-                    user.id,
-                ))),
+                voice: Some(Arc::new(crate::voice::Voice::default())),
                 ..context
             }
         } else {
             context
         };
-        let base = Ctx::new(Arc::new(context));
-        let router = &self.router;
-        let workers = shards.into_iter().map(|mut shard| {
-            let ctx = base.clone();
-            async move {
-                // Keep polling the socket while a handler awaits a voice handshake.
-                let (tx, mut rx) = tokio::sync::mpsc::channel(256);
-                let read = async {
-                    while let Some(frame) = shard.next().await {
-                        let Ok(Message::Text(text)) = frame else {
-                            continue;
-                        };
-                        if let Some(event) = dispatch(&text) {
-                            #[cfg(feature = "voice")]
-                            if let Some(manager) = ctx.voice() {
-                                forward_voice(manager, &event, text).await;
-                            }
-                            tx.try_send(Arc::new(event)).map_err(|_| {
-                                anyhow::anyhow!("shard {} handler queue full", shard.id().number())
-                            })?;
-                        }
-                    }
-                    anyhow::bail!("shard {} stopped", shard.id().number())
-                };
-                let handle = async {
-                    while let Some(event) = rx.recv().await {
-                        router.dispatch(&ctx, event).await;
-                    }
-                    anyhow::bail!("shard event queue closed")
-                };
-                tokio::select! { result = read => result, result = handle => result }
-            }
-        });
-        tokio::select! {
-            result = try_join_all(workers) => result.map(|_: Vec<()>| ()),
-            signal = tokio::signal::ctrl_c() => Ok(signal?),
+        self.run(&mut None, Some((id, group)), &Ctx::new(Arc::new(context)))
+            .await
+    }
+
+    pub(super) async fn dispatch_session(&self, gw: &mut Gateway, ctx: &Ctx) -> anyhow::Result<()> {
+        #[cfg(feature = "voice")]
+        if let Some(voice) = ctx.voice() {
+            voice.attach(gw.writer_tx.clone());
+            // Continue reading voice state while a handler is waiting for its join.
+            let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+            let read = async {
+                while let Some(event) = gw.events_rx.recv().await {
+                    voice.observe(&event.t, event.d.get());
+                    tx.try_send(Arc::new(event))
+                        .map_err(|_| anyhow::anyhow!("voice handler queue full"))?;
+                }
+                drop(tx);
+                Ok::<_, anyhow::Error>(())
+            };
+            let handle = async {
+                while let Some(event) = rx.recv().await {
+                    self.router.dispatch(ctx, event).await;
+                }
+                Ok(())
+            };
+            tokio::try_join!(read, handle)?;
+            return Ok(());
         }
+        while let Some(event) = gw.events_rx.recv().await {
+            self.router.dispatch(ctx, Arc::new(event)).await;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "voice")]
-    #[tokio::test]
-    async fn gateway_join_combines_voice_events_without_connecting_to_discord() {
-        use twilight_gateway::{Shard, ShardId};
-        use twilight_model::id::{
-            Id,
-            marker::{ChannelMarker, GuildMarker, UserMarker},
-        };
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let shard = Shard::new(ShardId::ONE, "test".into(), Intents::GUILD_VOICE_STATES);
-        let map = songbird::shards::TwilightMap::new([(0, shard.sender())].into());
-        let manager = songbird::Songbird::twilight(Arc::new(map), Id::<UserMarker>::new(1));
-        let guild = Id::<GuildMarker>::new(2);
-        let join = manager.join_gateway(guild, Id::<ChannelMarker>::new(3));
-        tokio::pin!(join);
-        assert!(futures_util::poll!(&mut join).is_pending());
-        for text in [
-            r#"{"op":0,"s":1,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"2","channel_id":"3","user_id":"1","session_id":"abc","deaf":false,"mute":false,"self_deaf":false,"self_mute":false,"self_video":false,"suppress":false}}"#,
-            r#"{"op":0,"s":2,"t":"VOICE_SERVER_UPDATE","d":{"guild_id":"2","token":"fake","endpoint":"voice.example.org"}}"#,
-        ] {
-            forward_voice(&manager, &dispatch(text).unwrap(), text.into()).await;
-        }
-        let (info, _) = tokio::time::timeout(Duration::from_secs(2), join)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(info.session_id, "abc");
-        manager.remove(guild).await.unwrap();
-    }
-    #[test]
-    fn only_dispatches_reach_handlers() {
-        assert!(dispatch(r#"{"op":11,"d":null}"#).is_none());
-        let event = dispatch(r#"{"op":0,"t":"RESUMED","s":42,"d":{}}"#).unwrap();
-        assert_eq!(event.s, 42);
+    #[tokio::test(start_paused = true)]
+    async fn exhausted_budget_refreshes_before_new_identify() {
+        let (http,mut requests)=crate::http::tests::mock(vec![(200,"",r#"{"shards":1,"session_start_limit":{"remaining":4,"reset_after":60000,"max_concurrency":1}}"#)]).await;
+        let mut client = Client::new("test", crate::models::gateway::GatewayIntents::empty());
+        client.ctx = Ctx::new(Arc::new(Context::new(Arc::new(http))));
+        let group = Group::new(
+            GatewayInfo {
+                shards: 1,
+                session_start_limit: Limit {
+                    remaining: 0,
+                    reset_after: 5000,
+                    max_concurrency: 1,
+                },
+            },
+            None,
+        )
+        .unwrap();
+        let start = Instant::now();
+        group.reserve(&client).await.unwrap();
+        let (at, request) = requests.recv().await.unwrap();
+        assert!(at - start >= Duration::from_secs(5));
+        assert!(request.starts_with("GET /gateway/bot "));
+        assert_eq!(group.budget.lock().await.0, 3);
     }
 
     #[tokio::test]
-    async fn rejects_zero_before_connecting() {
+    async fn count_and_budget() {
         let mut client = Client::new("test", crate::models::gateway::GatewayIntents::empty());
-        assert_eq!(
-            client.login_sharded(Some(0)).await.unwrap_err().to_string(),
-            "shard count must be positive"
-        );
+        assert!(client.login_sharded(Some(0)).await.is_err());
+        let group = Group::new(
+            GatewayInfo {
+                shards: 3,
+                session_start_limit: Limit {
+                    remaining: 2,
+                    reset_after: 10000,
+                    max_concurrency: 2,
+                },
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!((group.total, group.buckets.len()), (3, 2));
+        group.reserve(&client).await.unwrap();
+        assert_eq!(group.budget.lock().await.0, 1);
     }
 }

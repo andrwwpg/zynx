@@ -1,5 +1,6 @@
 use reqwest::Client as ReqClient;
 use reqwest::header::{AUTHORIZATION, HeaderMap};
+pub use reqwest::{Method, multipart};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -9,9 +10,13 @@ use tokio::time::{Instant, sleep_until};
 const DISCORD_API_BASE: &str = "https://discord.com/api/v10";
 const MAX_RATE_LIMIT_RETRIES: usize = 3;
 
-/// Errors returned by the message endpoint. Only explicit 429s are retried.
+/// Errors returned by Discord API requests. Only explicit 429s are retried.
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
+    #[error("expected an API-relative path starting with /")]
+    InvalidPath,
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
     #[error(transparent)]
     Transport(#[from] reqwest::Error),
     #[error("Discord HTTP error {status}: {body}")]
@@ -26,13 +31,12 @@ pub enum HttpError {
 #[derive(Default)]
 struct RateLimits {
     global: Option<Instant>,
-    channels: HashMap<String, Instant>,
+    routes: HashMap<String, Instant>,
 }
 
-/// Shared HTTP client with timeouts and conservative, serialized message requests.
+/// Shared HTTP client with timeouts and conservative, serialized requests.
 /// Share one instance per bot token so all callers observe the same cooldowns.
 pub struct Http {
-    rest: std::sync::OnceLock<twilight_http::Client>,
     token: String,
     client: ReqClient,
     api_base: String,
@@ -67,16 +71,6 @@ struct RateLimitBody {
 }
 
 impl Http {
-    /// Full Discord REST API, shared across handlers. Use this client consistently
-    /// for a workload since the legacy message helpers track limits separately.
-    pub fn rest(&self) -> &twilight_http::Client {
-        self.rest.get_or_init(|| {
-            // Voice can enable a second TLS provider. Respect any application default.
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-            twilight_http::Client::new(self.token.clone())
-        })
-    }
-
     pub fn new(token: impl Into<String>) -> Self {
         Self::try_new(token).expect("failed to build HTTP client")
     }
@@ -84,9 +78,9 @@ impl Http {
     /// Fallible constructor for applications that want to handle TLS/client setup errors.
     pub fn try_new(token: impl Into<String>) -> Result<Self, HttpError> {
         Ok(Self {
-            rest: Default::default(),
             token: token.into(),
             client: ReqClient::builder()
+                .redirect(reqwest::redirect::Policy::none())
                 .user_agent("zynx (https://github.com/andrewdotdev/zynx)")
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
@@ -105,7 +99,6 @@ impl Http {
         reply_to: Option<&str>,
         mention_replied_user: bool,
     ) -> Result<(), HttpError> {
-        let url = format!("{}/channels/{}/messages", self.api_base, channel_id);
         let body = CreateMsg {
             content,
             message_reference: reply_to.map(|message_id| MessageRef {
@@ -116,28 +109,96 @@ impl Http {
                 replied_user: mention_replied_user,
             }),
         };
-        // Serializing requests is deliberate for this small HTTP surface: parallel
-        // callers cannot race past a newly observed route or global limit.
+        self.execute(
+            Method::POST,
+            &format!("/channels/{channel_id}/messages"),
+            |req| req.json(&body),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Send a serializable API model and decode the result. Use `()` for 204 responses.
+    pub async fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &(impl Serialize + ?Sized),
+    ) -> Result<T, HttpError> {
+        let response = self.execute(method, path, |req| req.json(body)).await?;
+        let bytes = response.bytes().await?;
+        Ok(serde_json::from_slice(if bytes.is_empty() {
+            b"null"
+        } else {
+            &bytes
+        })?)
+    }
+
+    /// Send JSON to a Discord API v10 path, including any query string.
+    /// Empty responses become JSON null.
+    pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, HttpError> {
+        if let Some(data) = body {
+            return self.json(method, path, data).await;
+        }
+        let response = self.execute(method, path, |req| req).await?;
+        let bytes = response.bytes().await?;
+        Ok(serde_json::from_slice(if bytes.is_empty() {
+            b"null"
+        } else {
+            &bytes
+        })?)
+    }
+
+    /// Deserialize a GET response into a Zynx model or any owned JSON type.
+    pub async fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, HttpError> {
+        Ok(self.execute(Method::GET, path, |r| r).await?.json().await?)
+    }
+
+    /// Configure headers, query, multipart or binary payloads. The closure runs
+    /// again on a 429, so construct a fresh body on every call.
+    pub async fn execute(
+        &self,
+        method: Method,
+        path: &str,
+        configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, HttpError> {
+        if !path.starts_with('/') || path.starts_with("//") || path.contains(['#', '\\']) {
+            return Err(HttpError::InvalidPath);
+        }
+        let url = format!("{}{path}", self.api_base);
+        let route = path.split('?').next().unwrap();
+        let mut parts = route.split('/');
+        let key = match (parts.nth(1), parts.next()) {
+            (Some(group @ ("channels" | "guilds" | "webhooks")), Some(id)) => {
+                format!("{group}/{id}")
+            }
+            _ => route.to_owned(),
+        };
         let mut limits = self.limits.lock().await;
         for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
             let now = Instant::now();
-            limits.channels.retain(|_, until| *until > now);
+            limits.routes.retain(|_, until| *until > now);
             let until = limits
                 .global
                 .into_iter()
-                .chain(limits.channels.get(channel_id).copied())
+                .chain(limits.routes.get(&key).copied())
                 .max();
             if let Some(until) = until {
                 sleep_until(until).await;
             }
 
-            let response = self
-                .client
-                .post(&url)
-                .header(AUTHORIZATION, format!("Bot {}", self.token))
-                .json(&body)
-                .send()
-                .await?;
+            let response = configure(
+                self.client
+                    .request(method.clone(), &url)
+                    .header(AUTHORIZATION, format!("Bot {}", self.token)),
+            )
+            .send()
+            .await?;
             let status = response.status();
             let headers = response.headers().clone();
             // Record exhausted buckets even when the caller cancels while reading the body.
@@ -148,10 +209,10 @@ impl Http {
                 && let Some(delay) = header_delay(&headers, "x-ratelimit-reset-after")
                 && let Some(until) = Instant::now().checked_add(delay)
             {
-                limits.channels.insert(channel_id.to_owned(), until);
+                limits.routes.insert(key.clone(), until);
             }
             if status.is_success() {
-                return Ok(());
+                return Ok(response);
             }
             let text = response.text().await?;
             if status != reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -185,8 +246,8 @@ impl Http {
                 limits.global = Some(limits.global.map_or(until, |old| old.max(until)));
             } else {
                 limits
-                    .channels
-                    .entry(channel_id.to_owned())
+                    .routes
+                    .entry(key.clone())
                     .and_modify(|old| *old = (*old).max(until))
                     .or_insert(until);
             }
@@ -218,13 +279,69 @@ pub(crate) mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn rest_client_is_shared_and_builds_requests_offline() {
-        let http = Http::new("test");
-        assert!(std::ptr::eq(http.rest(), http.rest()));
-        let _request = http
-            .rest()
-            .create_message(crate::discord::id::Id::new(1))
-            .content("hello");
+    async fn typed_patch_and_multipart_upload() {
+        let (http, mut requests) =
+            mock(vec![(200, "", r#"{"content":"edited"}"#), (204, "", "")]).await;
+        let response: HashMap<String, String> = http
+            .json(
+                Method::PATCH,
+                "/channels/1/messages/2",
+                &serde_json::json!({"content":"edited"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response["content"], "edited");
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .1
+                .starts_with("PATCH /channels/1/messages/2 ")
+        );
+        http.execute(Method::POST, "/channels/1/messages", |req| {
+            req.multipart(multipart::Form::new().part(
+                "files[0]",
+                multipart::Part::text("hello").file_name("test.txt"),
+            ))
+        })
+        .await
+        .unwrap();
+        let request = requests.recv().await.unwrap().1;
+        assert!(request.contains("multipart/form-data") && request.contains("test.txt"));
+    }
+
+    #[tokio::test]
+    async fn rest_routes_json_empty_and_invalid_paths() {
+        let (http, mut requests) = mock(vec![(200, "", r#"{"id":"7"}"#), (204, "", "")]).await;
+        let result: serde_json::Value = http.get("/users/@me").await.unwrap();
+        assert_eq!(result["id"], "7");
+        assert!(
+            http.request(Method::DELETE, "/channels/7", None)
+                .await
+                .unwrap()
+                .is_null()
+        );
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .1
+                .starts_with("GET /users/@me ")
+        );
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .1
+                .starts_with("DELETE /channels/7 ")
+        );
+        assert!(matches!(
+            http.get::<String>("https://example.org").await,
+            Err(HttpError::InvalidPath)
+        ));
     }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;

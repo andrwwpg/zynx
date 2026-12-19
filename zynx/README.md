@@ -75,49 +75,57 @@ async fn on_ready(ctx: Ctx) {
 
 ## REST and cache
 
-Each client shares a Twilight HTTP client and in-memory cache across handlers.
-Use `zynx::discord` for Twilight models and typed IDs. The original message
-helpers have separate rate limits, so use one HTTP client consistently for
-requests to the same routes.
+Zynx shares one HTTP client and one in-memory cache across a client's shards.
+The message helpers and custom API v10 requests share cooldowns. Use
+`get::<T>` to decode JSON into a Zynx model, `request` for JSON with any
+HTTP method, or `execute` for custom headers, multipart uploads and raw responses.
+Use paths relative to the API root. The client supplies bot authorization.
 
 ```rust,no_run
-use zynx::{discord::id::Id, prelude::Ctx};
+use zynx::{http::Method, prelude::Ctx};
 
-async fn announce(ctx: Ctx, channel: u64) -> anyhow::Result<()> {
-    let id = Id::new(channel);
-    if ctx.cache().channel(id).is_some() {
-        ctx.http().rest().create_message(id).content("Online").await?;
+async fn announce(ctx: Ctx, channel: &str) -> anyhow::Result<()> {
+    if ctx.cache().channel(channel).is_some() {
+        let path = format!("/channels/{channel}/messages");
+        let body = serde_json::json!({"content": "Online"});
+        ctx.http().request(Method::POST, &path, Some(&body)).await?;
     }
     Ok(())
 }
 ```
 
-The cache updates before handlers run. It only knows about supported events
-received with your intents. A miss can occur even for an existing channel.
-Drop cache guards before awaiting other operations.
+The cache updates before handlers run. Lookups return JSON snapshots for
+guilds, channels (including threads) and up to 1,000 recent messages.
+A cache miss can mean the bot hasn't received the relevant Gateway event.
+Guild metadata excludes nested channel, thread, member, presence and voice lists.
 
 ## Shards and voice
 
-Use `client.login_sharded(None).await?` to run Discord's recommended shard
-count or `Some(1)` for one shard. Shards share an in-process session start
-queue using Discord's reported limits. Run one such group per token.
-Handlers run in order per shard and can overlap across shards. A full
-256-event queue stops the group with an error. Keep long jobs outside handlers.
+Use `client.login_sharded(None).await?` for Discord's recommended shard
+count or `Some(1)` for a single shard. The group shares Discord's session
+start budget and spaces IDENTIFY calls by concurrency bucket. Run one
+group per token. Handlers run in order per shard and can overlap across
+shards. Use `ctx.shard()` to read the shard ID and total count.
 
 Enable the `voice` Cargo feature and `GatewayIntents::GUILD_VOICE_STATES`
-with sharded login. Building bundled Opus may require CMake and a C compiler.
-Grant the bot Connect and Speak permissions. The returned Songbird call
-supports audio playback through `play_input`. Use `remove` to disconnect.
+with sharded login. Grant the bot Connect and Speak permissions.
+Join from the target guild's shard. Send one pre-encoded 20 ms Opus frame
+at a time at 48 kHz. Keep long playback tasks outside handlers.
+Zynx handles the voice WebSocket, UDP discovery, pacing and RTP transport.
+The optional `davey` and `chacha20poly1305` crates handle encryption.
+Sending requires DAVE v1 and XChaCha20-Poly1305 RTP-size mode.
+Voice is send-only. Drop the call and rejoin after voice server changes.
 
 ```rust,no_run
 # #[cfg(feature = "voice")]
-async fn join(ctx: zynx::prelude::Ctx, guild: u64, channel: u64) -> anyhow::Result<()> {
-    use zynx::discord::id::{Id, marker::{ChannelMarker, GuildMarker}};
+async fn play(ctx: zynx::prelude::Ctx, guild: &str, channel: &str,
+              frames: Vec<Vec<u8>>) -> anyhow::Result<()> {
     let voice = ctx.voice().ok_or_else(|| anyhow::anyhow!("voice disabled"))?;
-    let guild = Id::<GuildMarker>::new(guild);
-    let call = voice.join(guild, Id::<ChannelMarker>::new(channel)).await?;
-    call.lock().await.deafen(true).await?;
-    Ok(())
+    let call = voice.join(guild, channel).await?;
+    for frame in frames {
+        call.send_opus(&frame).await?;
+    }
+    call.finish().await
 }
 ```
 
