@@ -3,7 +3,7 @@
 </p>
 
 > **Warning:**
-> This is an early development release. APIs may change, REST support is limited,
+> This is an early development release. APIs may change,
 > and the project is not yet recommended for production use.
 
 ## Run from source
@@ -17,9 +17,16 @@ cp .env.example .env
 cargo run -p zynx --example zynx-example --features examples
 ```
 
-The example responds to `!ping` in guild channels. Enable the **Message Content
-Intent** for your bot in the Discord Developer Portal and grant it permission to
-view the channel and send messages. Keep your token out of source control.
+Enable **Message Content Intent** and grant **View Channel** and **Send Messages**.
+Try `!ping` for replies, `!api` for REST, `!channel` for cache and `!shard` for
+the current shard. See the [command handlers](https://github.com/andrwwpg/zynx/blob/master/zynx/examples/events/message_create.rs).
+
+For voice, grant **Connect** and **Speak** and run the command below.
+Send `!beep` in a voice channel's text chat to hear a half-second tone.
+
+```sh
+cargo run -p zynx --example zynx-example --features examples,voice
+```
 
 The workspace uses Rust edition 2024. CI tests current stable Rust; an older
 minimum supported Rust version is not currently guaranteed.
@@ -73,10 +80,61 @@ async fn on_ready(ctx: Ctx) {
 }
 ```
 
-## Looking forward to implement
+## REST and cache
 
-- Caching, sharding/session-start budgeting, a complete REST client, builders,
-  and voice transport.
+Zynx shares one HTTP client and one in-memory cache across a client's shards.
+The message helpers and custom API v10 requests share cooldowns. Use
+`get::<T>` to decode JSON into a Zynx model, `request` for JSON with any
+HTTP method, or `execute` for custom headers, multipart uploads and raw responses.
+Use paths relative to the API root. The client supplies bot authorization.
+
+```rust,no_run
+use zynx::{http::Method, prelude::Ctx};
+
+async fn announce(ctx: Ctx, channel: &str) -> anyhow::Result<()> {
+    if ctx.cache().channel(channel).is_some() {
+        let path = format!("/channels/{channel}/messages");
+        let body = serde_json::json!({"content": "Online"});
+        ctx.http().request(Method::POST, &path, Some(&body)).await?;
+    }
+    Ok(())
+}
+```
+
+The cache updates before handlers run. Lookups return JSON snapshots for
+guilds, channels (including threads) and up to 1,000 recent messages.
+A cache miss can mean the bot hasn't received the relevant Gateway event.
+Guild metadata excludes nested channel, thread, member, presence and voice lists.
+
+## Shards and voice
+
+Use `client.login_sharded(None).await?` for Discord's recommended shard
+count or `Some(1)` for a single shard. The group shares Discord's session
+start budget and spaces IDENTIFY calls by concurrency bucket. Run one
+group per token. Handlers run in order per shard and can overlap across
+shards. Use `ctx.shard()` to read the shard ID and total count.
+
+Enable the `voice` Cargo feature and `GatewayIntents::GUILD_VOICE_STATES`
+with sharded login. Grant the bot Connect and Speak permissions.
+Join from the target guild's shard. Send one pre-encoded 20 ms Opus frame
+at a time at 48 kHz. Keep long playback tasks outside handlers.
+Zynx handles the voice WebSocket, UDP discovery, pacing and RTP transport.
+The optional `davey` and `chacha20poly1305` crates handle encryption.
+Sending requires DAVE v1 and XChaCha20-Poly1305 RTP-size mode.
+Voice is send-only. Drop the call and rejoin after voice server changes.
+
+```rust,no_run
+# #[cfg(feature = "voice")]
+async fn play(ctx: zynx::prelude::Ctx, guild: &str, channel: &str,
+              frames: Vec<Vec<u8>>) -> anyhow::Result<()> {
+    let voice = ctx.voice().ok_or_else(|| anyhow::anyhow!("voice disabled"))?;
+    let call = voice.join(guild, channel).await?;
+    for frame in frames {
+        call.send_opus(&frame).await?;
+    }
+    call.finish().await
+}
+```
 
 ## Development
 

@@ -4,16 +4,15 @@
 
 <p align="center">An async Rust library for building Discord bots.</p>
 
-Zynx connects to Discord's Gateway and routes events to typed handlers. REST
-support is currently focused on sending and replying to messages.
+Zynx connects to Discord's Gateway and routes events to typed handlers.
 
 > **Early development:** APIs may change, and Zynx is not recommended for
 > production use yet.
 
 ## Try the example
 
-You need a stable Rust toolchain and a Discord bot token. From the repository
-root:
+Use stable Rust. Enable **Message Content Intent** in the Discord Developer
+Portal and grant the bot **View Channel** and **Send Messages**.
 
 ```sh
 cp .env.example .env
@@ -21,10 +20,23 @@ cp .env.example .env
 cargo run -p zynx --example zynx-example --features examples
 ```
 
-The example replies to `!ping` and requests all Gateway intents. Enable the
-privileged intents it needs in the Discord Developer Portal, including
-**Message Content Intent**, and grant the bot permission to view and send
-messages in the channel. Keep your token private.
+The [example bot](zynx/examples/zynx-example.rs) starts Discord's recommended
+shards with `client.login_sharded(None).await?`. Try these [commands](zynx/examples/events/message_create.rs) in your server.
+
+| Command | What it does | Zynx API |
+| --- | --- | --- |
+| `!ping` | Replies with Pong! | `ctx.reply("Pong!")` |
+| `!api` | Fetches the bot's username over REST | `ctx.http().get("/users/@me")` |
+| `!channel` | Reads the channel name from cache | `ctx.cache().channel(ctx.channel_id())` |
+| `!shard` | Shows which shard handled the message | `ctx.shard()` |
+| `!beep` | Plays a half-second tone | `call.send_opus(frame)` |
+
+For `!beep`, grant **Connect** and **Speak**, then run with voice enabled.
+Join a voice channel and send `!beep` in that channel's text chat.
+
+```sh
+cargo run -p zynx --example zynx-example --features examples,voice
+```
 
 ## Handle a message
 
@@ -40,14 +52,7 @@ client.on_message_create(|ctx, _message| async move {
 });
 ```
 
-For a complete runnable setup, see [`zynx/examples`](zynx/examples).
-
-Use typed async event handlers (or the `#[event_handler]` macro), automatic
-Gateway reconnect and session resume, and helpers for sending or replying to
-messages.
-
-Caching, sharding, a complete REST client, and voice support are not available
-yet.
+See the [crate guide](zynx/README.md) for a minimal bot and more examples.
 
 ## Development
 

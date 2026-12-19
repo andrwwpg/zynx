@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+pub mod cache;
 pub mod client;
 pub mod framework;
 pub mod gateway;
@@ -7,6 +8,8 @@ pub mod http;
 pub mod models;
 pub mod structs;
 pub mod utils;
+#[cfg(feature = "voice")]
+pub mod voice;
 
 pub use crate::utils::log;
 pub use zynx_macros::event_handler;

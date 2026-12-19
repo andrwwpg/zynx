@@ -21,7 +21,6 @@ fn jitter(min: u64, max: u64) -> u64 {
 pub struct Client {
     token: String,
     intents: GatewayIntents,
-    gateway: Option<Gateway>,
     #[allow(dead_code)]
     log: Log,
     router: Router,
@@ -46,7 +45,6 @@ impl Client {
         Self {
             token,
             intents,
-            gateway: None,
             log: Log {},
             router,
             ctx,
@@ -84,29 +82,38 @@ impl Client {
 
     pub async fn login(&mut self) -> anyhow::Result<()> {
         // Cancellation remains responsive during handlers, handshakes and backoff.
+        let mut gateway = None;
         let result = tokio::select! {
-            result = self.run() => result,
+            result = self.run(&mut gateway,None,&self.ctx) => result,
             signal = tokio::signal::ctrl_c() => signal.map_err(Into::into),
         };
-        if let Some(mut gateway) = self.gateway.take() {
+        if let Some(mut gateway) = gateway.take() {
             gateway.close().await;
         }
         result
     }
 
-    async fn run(&mut self) -> anyhow::Result<()> {
+    async fn run(
+        &self,
+        active: &mut Option<Gateway>,
+        shard: Option<(u32, &shards::Group)>,
+        ctx: &Ctx,
+    ) -> anyhow::Result<()> {
         use crate::gateway::{DisconnectReason, ws::ResumeError};
         use std::time::Duration;
 
-        self.gateway = Some(gateway::ws::connect(&self.token, self.intents.clone()).await?);
-        loop {
-            let gw = self.gateway.as_mut().expect("gateway exists while running");
-            if let Some(event) = gw.events_rx.recv().await {
-                self.router.dispatch(&self.ctx, Arc::new(event)).await;
-                continue;
+        let connect = || async {
+            match shard {
+                Some((id, group)) => group.connect(self, id).await,
+                None => gateway::ws::connect(&self.token, self.intents.clone()).await,
             }
+        };
+        *active = Some(connect().await?);
+        loop {
+            let gw = active.as_mut().expect("gateway exists while running");
+            self.dispatch_session(gw, ctx).await?;
 
-            let old = self.gateway.take().expect("gateway exists while running");
+            let old = active.take().expect("gateway exists while running");
             let session_id = old.session_id.clone();
             let resume_url = old.resume_gateway_url.clone();
             let last_seq = *old.last_seq_rx.borrow();
@@ -120,7 +127,7 @@ impl Client {
                 }
                 tokio::time::sleep(delay).await;
                 let result = if recovery == DisconnectReason::Identify {
-                    gateway::ws::connect(&self.token, self.intents.clone()).await
+                    connect().await
                 } else {
                     gateway::ws::resume(&self.token, &session_id, &resume_url, last_seq)
                         .await
@@ -128,7 +135,7 @@ impl Client {
                 };
                 match result {
                     Ok(gateway) => {
-                        self.gateway = Some(gateway);
+                        *active = Some(gateway);
                         break;
                     }
                     Err(err) => {
@@ -348,3 +355,4 @@ impl_event_shortcuts! {
     on_webhooks_update, once_webhooks_update:
         WebhooksUpdate => crate::models::gateway::GatewayWebhooksUpdateDispatchData,
 }
+mod shards;

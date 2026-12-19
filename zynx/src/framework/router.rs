@@ -144,6 +144,7 @@ impl Router {
     }
 
     pub async fn dispatch(&self, base: &Ctx, ev: Arc<GatewayDispatch<Box<RawValue>>>) {
+        base.cache().update(&ev.t, ev.d.get());
         let ctx_arc = Arc::clone(&base.inner);
 
         // on_all
@@ -191,6 +192,22 @@ mod tests {
     use super::*;
     use crate::{http::Http, models::gateway::GatewayOpcodes};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn cache_tracks_channel_lifecycle() {
+        let ctx = context();
+        let router = Router::new();
+        let id = "42";
+        let data = r#"{"id":"42","guild_id":"7","type":0,"name":"chat"}"#;
+        router
+            .dispatch(&ctx, event(GwEvt::ChannelCreate, data))
+            .await;
+        assert!(ctx.cache().channel(id).is_some());
+        router
+            .dispatch(&ctx, event(GwEvt::ChannelDelete, data))
+            .await;
+        assert!(ctx.cache().channel(id).is_none());
+    }
 
     fn context() -> Ctx {
         Ctx::new(Arc::new(Context::new(Arc::new(Http::new("test-token")))))

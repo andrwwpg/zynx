@@ -58,7 +58,11 @@ struct SessionInfo {
 type ReadySender = oneshot::Sender<Result<SessionInfo, ResumeError>>;
 
 pub async fn connect(token: &str, intents: GatewayIntents) -> anyhow::Result<Gateway> {
-    let identify = serde_json::json!({
+    connect_shard(token, intents, None).await
+}
+
+fn identify(token: &str, intents: GatewayIntents, shard: Option<[u32; 2]>) -> serde_json::Value {
+    let mut identify = serde_json::json!({
         "op": 2,
         "d": {
             "token": token,
@@ -66,7 +70,18 @@ pub async fn connect(token: &str, intents: GatewayIntents) -> anyhow::Result<Gat
             "properties": { "os": std::env::consts::OS, "browser": "zynx", "device": "zynx" }
         }
     });
-    let (socket, heartbeat_ms) = open(DISCORD_GATEWAY_URL, identify).await?;
+    if let Some(pair) = shard {
+        identify["d"]["shard"] = serde_json::json!(pair);
+    }
+    identify
+}
+
+pub(crate) async fn connect_shard(
+    token: &str,
+    intents: GatewayIntents,
+    shard: Option<[u32; 2]>,
+) -> anyhow::Result<Gateway> {
+    let (socket, heartbeat_ms) = open(DISCORD_GATEWAY_URL, identify(token, intents, shard)).await?;
     let (ready_tx, ready_rx) = oneshot::channel();
     let mut gateway = spawn_session(socket, heartbeat_ms, None, Some(ready_tx));
     // The owned Gateway aborts the task if this wait is cancelled or fails.
@@ -96,6 +111,18 @@ pub async fn resume(
     Ok(gateway)
 }
 
+pub(crate) fn connector() -> anyhow::Result<Connector> {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config =
+        ClientConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .map_err(anyhow::Error::from)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
+}
+
 async fn open(
     url: &str,
     auth: serde_json::Value,
@@ -106,17 +133,9 @@ async fn open(
     ),
     ResumeError,
 > {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config =
-        ClientConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
-            .with_safe_default_protocol_versions()
-            .map_err(anyhow::Error::from)?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
     let (mut socket, _) = timeout(
         HANDSHAKE_TIMEOUT,
-        connect_async_tls_with_config(url, None, true, Some(Connector::Rustls(Arc::new(config)))),
+        connect_async_tls_with_config(url, None, true, Some(connector()?)),
     )
     .await
     .map_err(anyhow::Error::from)?
@@ -592,4 +611,14 @@ mod tests {
         wait_closed(&mut gateway).await;
         peer.await.unwrap();
     }
+}
+#[test]
+fn identify_carries_only_configured_shard() {
+    let payload = identify("test", GatewayIntents::empty(), Some([1, 3]));
+    assert_eq!(payload["d"]["shard"], serde_json::json!([1, 3]));
+    assert!(
+        identify("test", GatewayIntents::empty(), None)["d"]
+            .get("shard")
+            .is_none()
+    );
 }
