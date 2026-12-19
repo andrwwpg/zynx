@@ -144,6 +144,16 @@ impl Router {
     }
 
     pub async fn dispatch(&self, base: &Ctx, ev: Arc<GatewayDispatch<Box<RawValue>>>) {
+        use serde::de::DeserializeSeed;
+        use twilight_model::gateway::event::{DispatchEventWithTypeDeserializer, Event};
+
+        // Preserve raw handler delivery even for payloads unknown to the cache.
+        if let Ok(serde_json::Value::String(name)) = serde_json::to_value(&ev.t)
+            && let Ok(dispatch) = DispatchEventWithTypeDeserializer::new(&name)
+                .deserialize(&mut serde_json::Deserializer::from_str(ev.d.get()))
+        {
+            base.cache().update(&Event::from(dispatch));
+        }
         let ctx_arc = Arc::clone(&base.inner);
 
         // on_all
@@ -191,6 +201,22 @@ mod tests {
     use super::*;
     use crate::{http::Http, models::gateway::GatewayOpcodes};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn cache_tracks_channel_lifecycle() {
+        let ctx = context();
+        let router = Router::new();
+        let id = twilight_model::id::Id::new(42);
+        let data = r#"{"id":"42","guild_id":"7","type":0,"name":"chat"}"#;
+        router
+            .dispatch(&ctx, event(GwEvt::ChannelCreate, data))
+            .await;
+        assert!(ctx.cache().channel(id).is_some());
+        router
+            .dispatch(&ctx, event(GwEvt::ChannelDelete, data))
+            .await;
+        assert!(ctx.cache().channel(id).is_none());
+    }
 
     fn context() -> Ctx {
         Ctx::new(Arc::new(Context::new(Arc::new(Http::new("test-token")))))

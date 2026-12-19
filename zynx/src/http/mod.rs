@@ -32,6 +32,7 @@ struct RateLimits {
 /// Shared HTTP client with timeouts and conservative, serialized message requests.
 /// Share one instance per bot token so all callers observe the same cooldowns.
 pub struct Http {
+    rest: std::sync::OnceLock<twilight_http::Client>,
     token: String,
     client: ReqClient,
     api_base: String,
@@ -66,6 +67,16 @@ struct RateLimitBody {
 }
 
 impl Http {
+    /// Full Discord REST API, shared across handlers. Use this client consistently
+    /// for a workload since the legacy message helpers track limits separately.
+    pub fn rest(&self) -> &twilight_http::Client {
+        self.rest.get_or_init(|| {
+            // Voice can enable a second TLS provider. Respect any application default.
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            twilight_http::Client::new(self.token.clone())
+        })
+    }
+
     pub fn new(token: impl Into<String>) -> Self {
         Self::try_new(token).expect("failed to build HTTP client")
     }
@@ -73,6 +84,7 @@ impl Http {
     /// Fallible constructor for applications that want to handle TLS/client setup errors.
     pub fn try_new(token: impl Into<String>) -> Result<Self, HttpError> {
         Ok(Self {
+            rest: Default::default(),
             token: token.into(),
             client: ReqClient::builder()
                 .user_agent("zynx (https://github.com/andrewdotdev/zynx)")
@@ -204,6 +216,16 @@ fn header_delay(headers: &HeaderMap, name: &str) -> Option<Duration> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn rest_client_is_shared_and_builds_requests_offline() {
+        let http = Http::new("test");
+        assert!(std::ptr::eq(http.rest(), http.rest()));
+        let _request = http
+            .rest()
+            .create_message(crate::discord::id::Id::new(1))
+            .content("hello");
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;

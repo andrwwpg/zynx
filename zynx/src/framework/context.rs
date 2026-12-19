@@ -19,11 +19,15 @@ use serde_json::value::RawValue;
 #[derive(Clone)]
 pub struct Context {
     pub http: Arc<Http>,
+    cache: Arc<twilight_cache_inmemory::DefaultInMemoryCache>,
 }
 
 impl Context {
     pub fn new(http: Arc<Http>) -> Self {
-        Self { http }
+        Self {
+            http,
+            cache: Arc::default(),
+        }
     }
     pub fn http(&self) -> &Arc<Http> {
         &self.http
@@ -168,6 +172,12 @@ impl Ctx {
 }
 
 impl<T> Ctx<T> {
+    /// State observed from Gateway events, limited by the bot's intents.
+    /// Drop any cache guard before awaiting another operation.
+    pub fn cache(&self) -> &twilight_cache_inmemory::DefaultInMemoryCache {
+        &self.inner.cache
+    }
+
     /// The decoded payload. All events are available through this accessor, even
     /// when no specialized context helpers exist yet.
     pub fn data(&self) -> &T {

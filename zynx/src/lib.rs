@@ -9,6 +9,8 @@ pub mod structs;
 pub mod utils;
 
 pub use crate::utils::log;
+pub use twilight_http as rest;
+pub use twilight_model as discord;
 pub use zynx_macros::event_handler;
 
 pub mod prelude {
