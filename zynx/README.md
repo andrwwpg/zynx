@@ -3,7 +3,7 @@
 </p>
 
 > **Warning:**
-> This is an early development release. APIs may change, REST support is limited,
+> This is an early development release. APIs may change,
 > and the project is not yet recommended for production use.
 
 ## Run from source
@@ -73,10 +73,53 @@ async fn on_ready(ctx: Ctx) {
 }
 ```
 
-## Looking forward to implement
+## REST and cache
 
-- Caching, sharding/session-start budgeting, a complete REST client, builders,
-  and voice transport.
+Each client shares a Twilight HTTP client and in-memory cache across handlers.
+Use `zynx::discord` for Twilight models and typed IDs. The original message
+helpers have separate rate limits, so use one HTTP client consistently for
+requests to the same routes.
+
+```rust,no_run
+use zynx::{discord::id::Id, prelude::Ctx};
+
+async fn announce(ctx: Ctx, channel: u64) -> anyhow::Result<()> {
+    let id = Id::new(channel);
+    if ctx.cache().channel(id).is_some() {
+        ctx.http().rest().create_message(id).content("Online").await?;
+    }
+    Ok(())
+}
+```
+
+The cache updates before handlers run. It only knows about supported events
+received with your intents. A miss can occur even for an existing channel.
+Drop cache guards before awaiting other operations.
+
+## Shards and voice
+
+Use `client.login_sharded(None).await?` to run Discord's recommended shard
+count or `Some(1)` for one shard. Shards share an in-process session start
+queue using Discord's reported limits. Run one such group per token.
+Handlers run in order per shard and can overlap across shards. A full
+256-event queue stops the group with an error. Keep long jobs outside handlers.
+
+Enable the `voice` Cargo feature and `GatewayIntents::GUILD_VOICE_STATES`
+with sharded login. Building bundled Opus may require CMake and a C compiler.
+Grant the bot Connect and Speak permissions. The returned Songbird call
+supports audio playback through `play_input`. Use `remove` to disconnect.
+
+```rust,no_run
+# #[cfg(feature = "voice")]
+async fn join(ctx: zynx::prelude::Ctx, guild: u64, channel: u64) -> anyhow::Result<()> {
+    use zynx::discord::id::{Id, marker::{ChannelMarker, GuildMarker}};
+    let voice = ctx.voice().ok_or_else(|| anyhow::anyhow!("voice disabled"))?;
+    let guild = Id::<GuildMarker>::new(guild);
+    let call = voice.join(guild, Id::<ChannelMarker>::new(channel)).await?;
+    call.lock().await.deafen(true).await?;
+    Ok(())
+}
+```
 
 ## Development
 

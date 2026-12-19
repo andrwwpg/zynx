@@ -348,3 +348,4 @@ impl_event_shortcuts! {
     on_webhooks_update, once_webhooks_update:
         WebhooksUpdate => crate::models::gateway::GatewayWebhooksUpdateDispatchData,
 }
+mod shards;

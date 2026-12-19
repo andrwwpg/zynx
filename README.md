@@ -4,8 +4,7 @@
 
 <p align="center">An async Rust library for building Discord bots.</p>
 
-Zynx connects to Discord's Gateway and routes events to typed handlers. REST
-support is currently focused on sending and replying to messages.
+Zynx connects to Discord's Gateway and routes events to typed handlers.
 
 > **Early development:** APIs may change, and Zynx is not recommended for
 > production use yet.
@@ -46,8 +45,10 @@ Use typed async event handlers (or the `#[event_handler]` macro), automatic
 Gateway reconnect and session resume, and helpers for sending or replying to
 messages.
 
-Caching, sharding, a complete REST client, and voice support are not available
-yet.
+Handlers can read Gateway state with `ctx.cache()` and use the Twilight REST
+client through `ctx.http().rest()`. Use `client.login_sharded(None)` for the
+recommended shard count. The optional `voice` feature adds Songbird audio.
+See the [crate guide](zynx/README.md#rest-and-cache) for setup and examples.
 
 ## Development
 

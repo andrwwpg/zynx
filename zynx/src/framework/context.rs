@@ -19,13 +19,17 @@ use serde_json::value::RawValue;
 #[derive(Clone)]
 pub struct Context {
     pub http: Arc<Http>,
-    cache: Arc<twilight_cache_inmemory::DefaultInMemoryCache>,
+    #[cfg(feature = "voice")]
+    pub(crate) voice: Option<Arc<songbird::Songbird>>,
+    pub(crate) cache: Arc<twilight_cache_inmemory::DefaultInMemoryCache>,
 }
 
 impl Context {
     pub fn new(http: Arc<Http>) -> Self {
         Self {
             http,
+            #[cfg(feature = "voice")]
+            voice: None,
             cache: Arc::default(),
         }
     }
@@ -172,6 +176,12 @@ impl Ctx {
 }
 
 impl<T> Ctx<T> {
+    /// Available with sharded login and the guild voice states intent.
+    #[cfg(feature = "voice")]
+    pub fn voice(&self) -> Option<&Arc<songbird::Songbird>> {
+        self.inner.voice.as_ref()
+    }
+
     /// State observed from Gateway events, limited by the bot's intents.
     /// Drop any cache guard before awaiting another operation.
     pub fn cache(&self) -> &twilight_cache_inmemory::DefaultInMemoryCache {

@@ -34,3 +34,5 @@ pub mod __private {
     pub use ::inventory;
     pub use ::serde_json;
 }
+#[cfg(feature = "voice")]
+pub use songbird;
