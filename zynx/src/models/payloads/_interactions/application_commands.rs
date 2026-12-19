@@ -43,7 +43,7 @@ pub struct APIApplicationCommand {
     /// The localized description
     pub description_localized: Option<String>,
     /// The parameters for the `CHAT_INPUT` command, max 25
-    pub options: Option<Vec<APIApplicationCommandOption>>,
+    pub options: Option<Vec<APIApplicationCommandOptionResponse>>,
     /// Set of permissions represented as a bitset
     pub default_member_permissions: Option<String>,
     /// Indicates whether the command is available in DMs with the app, only for globally-scoped commands. By default, commands are visible

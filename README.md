@@ -31,12 +31,26 @@ shards with `client.login_sharded(None).await?`. Try these [commands](zynx/examp
 | `!shard` | Shows which shard handled the message | `ctx.shard()` |
 | `!beep` | Plays a half-second tone | `call.send_opus(frame)` |
 
-For `!beep`, grant **Connect** and **Speak**, then run with voice enabled.
-Join a voice channel and send `!beep` in that channel's text chat.
+`!beep` is part of the repository's built-in voice example. To build that
+example locally, enable `voice` and `GatewayIntents::GUILD_VOICE_STATES`, grant
+**Connect** and **Speak**, then join a voice channel and send `!beep` in its
+text chat. This command builds the example; it is not a setting to toggle while
+the bot is running.
 
 ```sh
 cargo run -p zynx --example zynx-example --features examples,voice
 ```
+
+For Lavalink in your own bot, select its optional client in your bot project's
+`Cargo.toml` dependency instead:
+
+```toml
+[dependencies]
+zynx = { version = "0.0.4", features = ["lavalink"] }
+```
+
+This compiles the Lavalink client into your bot. It does not enable Zynx's
+built-in audio transport or add that transport's encryption dependencies.
 
 ## Handle a message
 

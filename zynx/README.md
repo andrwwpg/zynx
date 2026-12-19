@@ -102,9 +102,12 @@ async fn announce(ctx: Ctx, channel: &str) -> anyhow::Result<()> {
 ```
 
 The cache updates before handlers run. Lookups return JSON snapshots for
-guilds, channels (including threads) and up to 1,000 recent messages.
-A cache miss can mean the bot hasn't received the relevant Gateway event.
-Guild metadata excludes nested channel, thread, member, presence and voice lists.
+guilds, channels and threads, members, roles, voice states and the latest
+1,000 messages across the client. Message lookups use an ID index; use
+`messages_in(channel_id)` for a channel's cached history. A cache miss can
+mean the bot hasn't received the relevant Gateway event or intent.
+Guild snapshots omit nested channels, threads, members, roles, voice states
+and presences; use the matching lookup for those.
 
 ## Shards and voice
 
@@ -114,14 +117,12 @@ start budget and spaces IDENTIFY calls by concurrency bucket. Run one
 group per token. Handlers run in order per shard and can overlap across
 shards. Use `ctx.shard()` to read the shard ID and total count.
 
-Enable the `voice` Cargo feature and `GatewayIntents::GUILD_VOICE_STATES`
-with sharded login. Grant the bot Connect and Speak permissions.
-Join from the target guild's shard. Send one pre-encoded 20 ms Opus frame
-at a time at 48 kHz. Keep long playback tasks outside handlers.
-Zynx handles the voice WebSocket, UDP discovery, pacing and RTP transport.
-The optional `davey` and `chacha20poly1305` crates handle encryption.
-Sending requires DAVE v1 and XChaCha20-Poly1305 RTP-size mode.
-Voice is send-only. Drop the call and rejoin after voice server changes.
+Enable the `voice` Cargo feature and `GatewayIntents::GUILD_VOICE_STATES`.
+Grant the bot Connect and Speak permissions. Voice works with `login()` or
+`login_sharded()`; with sharding, join from the shard that owns the guild.
+The built-in connection sends pre-encoded 20 ms Opus frames at 48 kHz. It
+handles Discord's voice connection, pacing and encryption, but does not decode
+audio files or URLs.
 
 ```rust,no_run
 # #[cfg(feature = "voice")]
@@ -135,6 +136,93 @@ async fn play(ctx: zynx::prelude::Ctx, guild: &str, channel: &str,
     call.finish().await
 }
 ```
+
+### Use Lavalink
+
+To compile the optional Lavalink v4 client into your bot, enable `lavalink` on
+the Zynx dependency in your bot project's `Cargo.toml`:
+
+```toml
+[dependencies]
+zynx = { version = "0.0.4", features = ["lavalink"] }
+```
+
+This is a build-time dependency feature, not a runtime switch. Without it, the
+Lavalink module is not compiled. It searches tracks, controls playback, forwards
+Discord voice data, reports player events and automatically resumes the
+Lavalink session after a dropped connection. It does not enable Zynx's built-in
+audio transport or pull in its encryption dependencies.
+
+Connect once and pass the bot's ID, not a user or guild ID:
+
+```rust,no_run
+#[cfg(feature = "lavalink")]
+use anyhow::Context;
+#[cfg(feature = "lavalink")]
+use zynx::lavalink::{LavalinkClient, LavalinkConfig, TrackLoadResult};
+
+#[cfg(feature = "lavalink")]
+async fn play_song(
+    node: &LavalinkClient,
+    guild_id: &str,
+    query: &str,
+) -> anyhow::Result<()> {
+    let TrackLoadResult::Search(tracks) = node.load_tracks(query).await? else {
+        anyhow::bail!("Lavalink did not return search results");
+    };
+    let track = tracks.first().context("no matching tracks")?;
+    node.play(guild_id, track).await?;
+    Ok(())
+}
+```
+
+Register both voice event handlers and forward them to the node. Zynx pairs the
+events in either order and ignores voice states for other users:
+
+```rust,ignore
+use zynx::lavalink::{LavalinkClient, LavalinkConfig};
+
+let node = std::sync::Arc::new(
+    LavalinkClient::connect(LavalinkConfig::new(
+        "http://localhost:2333",
+        lavalink_password,
+        bot_user_id,
+    ))
+    .await?,
+);
+
+client.on_voice_state_update({
+    let node = node.clone();
+    move |_, state| {
+        let node = node.clone();
+        async move {
+            if let Err(error) = node.voice_state_update(&state).await {
+                zynx::log!("ERR", "Lavalink voice update failed: {error}");
+            }
+        }
+    }
+});
+client.on_voice_server_update({
+    let node = node.clone();
+    move |_, update| {
+        let node = node.clone();
+        async move {
+            if let Err(error) = node.voice_server_update(&update).await {
+                zynx::log!("ERR", "Lavalink voice update failed: {error}");
+            }
+        }
+    }
+});
+```
+
+In the play command, use `ctx.voice()?.join_channel(guild_id, channel_id)`
+before calling `play_song`. The voice-state callbacks deliver the session,
+channel, endpoint and token needed by Lavalink. `next_event()` receives
+track-start/end, player updates, statistics and reconnect events. Player
+controls include `play`, `play_if_idle`, `stop`, `set_paused`, `seek`,
+`set_end_time`, `set_volume`, `set_filters`, `update_player`, `player`,
+`players` and `destroy_player`. The client also provides track decoding,
+session updates, node info/version/stats and route-planner operations.
 
 ## Development
 

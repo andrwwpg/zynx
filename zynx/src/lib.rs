@@ -5,10 +5,12 @@ pub mod client;
 pub mod framework;
 pub mod gateway;
 pub mod http;
+#[cfg(feature = "lavalink")]
+pub mod lavalink;
 pub mod models;
 pub mod structs;
 pub mod utils;
-#[cfg(feature = "voice")]
+#[cfg(any(feature = "voice", feature = "lavalink"))]
 pub mod voice;
 
 pub use crate::utils::log;

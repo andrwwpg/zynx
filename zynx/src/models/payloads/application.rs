@@ -73,6 +73,10 @@ pub struct APIApplication {
     /// See <https://discord.com/developers/docs/resources/application#application-object-application-flags>
     #[serde(with = "flags_numeric")]
     pub flags: ApplicationFlags,
+    /// The application's full public flag set as a string-serialized integer.
+    ///
+    /// This response-only field preserves flag bits beyond the legacy 31-bit `flags` field.
+    pub flags_new: String,
     /// Approximate count of guilds the application has been added to
     pub approximate_guild_count: Option<i64>,
     /// Approximate count of users that have installed the app (authorized with `application.commands` as a scope)
@@ -95,9 +99,14 @@ pub struct APIApplication {
     /// The application's default custom authorization link, if enabled
     pub custom_install_url: Option<String>,
     /// Event webhook URL for the app to receive webhook events
-    pub event_webhooks_url: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub event_webhooks_url: Option<Option<String>>,
     /// If webhook events are enabled for the app
-    pub event_webhooks_status: ApplicationWebhookEventStatus,
+    pub event_webhooks_status: Option<ApplicationWebhookEventStatus>,
     /// List of webhook event types the app subscribes to
     pub event_webhooks_types: Option<Vec<ApplicationWebhookEventType>>,
 }
@@ -118,10 +127,44 @@ pub type APIApplicationIntegrationTypesConfigMap = std::collections::HashMap<
     APIApplicationIntegrationTypeConfiguration,
 >;
 
+/// See <https://discord.com/developers/docs/resources/application#get-application-activity-instance-activity-location-kind-enum>
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub enum ActivityLocationKind {
+    #[serde(rename = "gc")]
+    GuildChannel,
+    #[serde(rename = "pc")]
+    PrivateChannel,
+}
+
+/// See <https://discord.com/developers/docs/resources/application#get-application-activity-instance-activity-location-object>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIActivityLocation {
+    pub id: String,
+    pub kind: ActivityLocationKind,
+    pub channel_id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub guild_id: Option<Option<String>>,
+}
+
+/// See <https://discord.com/developers/docs/resources/application#get-application-activity-instance-activity-instance-object>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIActivityInstance {
+    pub application_id: String,
+    pub instance_id: String,
+    pub launch_id: String,
+    pub location: APIActivityLocation,
+    pub users: Vec<String>,
+}
+
 bitflags! {
     /// See <https://discord.com/developers/docs/resources/application#application-object-application-flags>
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct ApplicationFlags: u32 {
+        const None = 0;
         /// **Unstable:** This application flag is currently not documented by Discord but has a known value which we will try to keep up to date.
         const EmbeddedReleased = 1 << 1;
         /// **Unstable:** This application flag is currently not documented by Discord but has a known value which we will try to keep up to date.

@@ -1,33 +1,43 @@
-//! Outgoing Discord voice. Callers supply 20 ms Opus frames at 48 kHz.
+//! Discord voice Gateway control and optional outgoing audio.
 use crate::models::gateway::GatewayDispatchEvents as Event;
-use anyhow::{Context, Result, bail, ensure};
+#[cfg(feature = "voice")]
+use anyhow::bail;
+use anyhow::{Context, Result, ensure};
+#[cfg(feature = "voice")]
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305,
     aead::{Aead, Payload},
 };
+#[cfg(feature = "voice")]
 use davey::{DaveSession, ProposalsOperationType};
+#[cfg(feature = "voice")]
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use std::sync::Mutex;
+#[cfg(feature = "voice")]
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    net::UdpSocket,
-    sync::{mpsc, oneshot},
-    time::timeout,
-};
-use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
+use tokio::sync::mpsc;
+#[cfg(feature = "voice")]
+use tokio::{net::UdpSocket, sync::oneshot, time::timeout};
+#[cfg(feature = "voice")]
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
 
+#[cfg(feature = "voice")]
 const MODE: &str = "aead_xchacha20_poly1305_rtpsize";
+#[cfg(feature = "voice")]
 const WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct State {
     writer: Option<mpsc::Sender<Message>>,
     user: String,
-    calls: HashMap<String, mpsc::Sender<Value>>,
+    #[cfg(feature = "voice")]
+    calls: HashMap<String, mpsc::UnboundedSender<Value>>,
 }
 
 /// Voice sessions on the current shard. Join from a handler for the target guild.
@@ -43,11 +53,51 @@ impl Voice {
         self.0.lock().unwrap().writer = Some(writer);
     }
 
+    /// Ask Discord to join a channel without opening Zynx's audio connection.
+    ///
+    /// Use this with Lavalink or another external audio server, then forward
+    /// `VOICE_STATE_UPDATE` and `VOICE_SERVER_UPDATE` events to that server.
+    pub async fn join_channel(&self, guild: &str, channel: &str) -> Result<()> {
+        let writer = {
+            let state = self.0.lock().unwrap();
+            ensure!(!state.user.is_empty(), "gateway is not ready");
+            let writer = state.writer.clone().context("gateway disconnected")?;
+            #[cfg(feature = "voice")]
+            ensure!(
+                !state.calls.contains_key(guild),
+                "Zynx is already connected to voice in this guild"
+            );
+            writer
+        };
+        writer
+            .send(change(guild, Some(channel)))
+            .await
+            .context("gateway disconnected")
+    }
+
+    /// Ask Discord to leave a channel joined with [`Self::join_channel`].
+    pub async fn leave_channel(&self, guild: &str) -> Result<()> {
+        let writer = {
+            let state = self.0.lock().unwrap();
+            ensure!(!state.user.is_empty(), "gateway is not ready");
+            state.writer.clone().context("gateway disconnected")?
+        };
+        writer
+            .send(change(guild, None))
+            .await
+            .context("gateway disconnected")
+    }
+
     pub(crate) fn observe(&self, event: &Event, raw: &str) {
+        #[cfg(feature = "voice")]
         if !matches!(
             event,
             Event::Ready | Event::VoiceServerUpdate | Event::VoiceStateUpdate
         ) {
+            return;
+        }
+        #[cfg(not(feature = "voice"))]
+        if *event != Event::Ready {
             return;
         }
         let Ok(data) = serde_json::from_str::<Value>(raw) else {
@@ -55,23 +105,28 @@ impl Voice {
         };
         let mut state = self.0.lock().unwrap();
         if *event == Event::Ready {
+            #[cfg(feature = "voice")]
             state.calls.clear();
             state.user = data["user"]["id"].as_str().unwrap_or_default().into();
             return;
         }
-        if *event == Event::VoiceStateUpdate && data["user_id"] != state.user {
-            return;
-        }
-        if let Some(guild) = data["guild_id"].as_str()
-            && let Some(tx) = state.calls.get(guild)
+        #[cfg(feature = "voice")]
         {
-            let _ = tx.try_send(data);
+            if *event == Event::VoiceStateUpdate && data["user_id"] != state.user {
+                return;
+            }
+            if let Some(guild) = data["guild_id"].as_str()
+                && let Some(tx) = state.calls.get(guild)
+            {
+                let _ = tx.send(data);
+            }
         }
     }
 
     /// Keep the returned call alive for as long as audio should be sent.
+    #[cfg(feature = "voice")]
     pub async fn join(self: &Arc<Self>, guild: &str, channel: &str) -> Result<Call> {
-        let (tx, mut updates) = mpsc::channel(16);
+        let (tx, mut updates) = mpsc::unbounded_channel();
         let (writer, user) = {
             let mut state = self.0.lock().unwrap();
             let writer = state.writer.clone().context("gateway disconnected")?;
@@ -87,7 +142,7 @@ impl Voice {
         let mut call = Call {
             guild: guild.into(),
             owner: self.clone(),
-            updates: tx.downgrade(),
+            updates: tx.clone(),
             audio: Some(audio),
             task: None,
         };
@@ -129,8 +184,9 @@ impl Voice {
     }
 }
 
+#[cfg(feature = "voice")]
 async fn handshake(
-    rx: &mut mpsc::Receiver<Value>,
+    rx: &mut mpsc::UnboundedReceiver<Value>,
     channel: &str,
 ) -> Result<(String, String, String)> {
     let mut session = None;
@@ -152,20 +208,32 @@ async fn handshake(
 }
 
 /// Dropping a call stops playback and requests a disconnect.
+#[cfg(feature = "voice")]
 pub struct Call {
     owner: Arc<Voice>,
     guild: String,
-    updates: mpsc::WeakSender<Value>,
+    updates: mpsc::UnboundedSender<Value>,
     audio: Option<mpsc::Sender<Vec<u8>>>,
     task: Option<tokio::task::JoinHandle<Result<()>>>,
 }
 
+#[cfg(feature = "voice")]
 impl Call {
-    /// Wait for queued frames and the silence tail before disconnecting.
+    /// Wait for queued frames, then disconnect from the voice channel.
     pub async fn finish(mut self) -> Result<()> {
         self.audio.take();
-        let task = self.task.as_mut().context("missing voice task")?;
-        timeout(WAIT, task).await??
+        let mut task = self.task.take().context("missing voice task")?;
+        let playback = match timeout(WAIT, &mut task).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) => Err(error.into()),
+            Err(error) => {
+                task.abort();
+                Err(error.into())
+            }
+        };
+        let disconnect = self.disconnect().await;
+        playback?;
+        disconnect
     }
 
     /// Queue a single 20 ms encoded Opus frame. Playback is paced internally.
@@ -181,27 +249,45 @@ impl Call {
         .await?
         .context("voice session closed")
     }
+
+    async fn disconnect(&mut self) -> Result<()> {
+        if let Some(writer) = self.take_writer() {
+            writer
+                .send(change(&self.guild, None))
+                .await
+                .context("gateway disconnected")?;
+        }
+        Ok(())
+    }
+
+    fn take_writer(&mut self) -> Option<mpsc::Sender<Message>> {
+        let mut state = self.owner.0.lock().unwrap();
+        if state
+            .calls
+            .get(&self.guild)
+            .is_some_and(|tx| tx.same_channel(&self.updates))
+        {
+            state.calls.remove(&self.guild);
+            state.writer.clone()
+        } else {
+            None
+        }
+    }
 }
 
+#[cfg(feature = "voice")]
 impl Drop for Call {
     fn drop(&mut self) {
         if let Some(task) = self.task.take() {
             task.abort()
         }
-        let mut state = self.owner.0.lock().unwrap();
-        if state.calls.get(&self.guild).is_some_and(|tx| {
-            self.updates
-                .upgrade()
-                .is_some_and(|own| tx.same_channel(&own))
-        }) {
-            state.calls.remove(&self.guild);
-            if let Some(writer) = &state.writer {
-                let _ = writer.try_send(change(&self.guild, None));
-            }
+        if let Some(writer) = self.take_writer() {
+            let _ = writer.try_send(change(&self.guild, None));
         }
     }
 }
 
+#[cfg(feature = "voice")]
 async fn discover(data: &Value) -> Result<(UdpSocket, Message)> {
     ensure!(
         data["modes"]
@@ -237,21 +323,25 @@ async fn discover(data: &Value) -> Result<(UdpSocket, Message)> {
     ))
 }
 
+#[cfg(feature = "voice")]
 fn command(op: u8, data: Value) -> Message {
     Message::Text(json!({"op":op,"d":data}).to_string().into())
 }
 
+#[cfg(feature = "voice")]
 fn binary(op: u8, payload: Vec<u8>) -> Message {
     let mut data = vec![op];
     data.extend(payload);
     Message::Binary(data.into())
 }
 
+#[cfg(feature = "voice")]
 fn transition(session: &mut DaveSession, id: u16, version: u16) -> Result<Option<Message>> {
     session.prepare_transition(id, version)?;
     Ok((id != 0).then(|| command(23, json!({"transition_id":id}))))
 }
 
+#[cfg(feature = "voice")]
 fn mls(session: &mut DaveSession, op: u8, data: &[u8]) -> Result<Option<Message>> {
     match op {
         25 => session.set_external_sender(data)?,
@@ -284,6 +374,7 @@ fn mls(session: &mut DaveSession, op: u8, data: &[u8]) -> Result<Option<Message>
     Ok(None)
 }
 
+#[cfg(feature = "voice")]
 struct Transport {
     socket: UdpSocket,
     cipher: XChaCha20Poly1305,
@@ -291,6 +382,7 @@ struct Transport {
     counter: u32,
 }
 
+#[cfg(feature = "voice")]
 impl Transport {
     async fn send(&mut self, frame: &[u8], timestamp: u32) -> Result<()> {
         let n = self.counter;
@@ -318,6 +410,7 @@ impl Transport {
     }
 }
 
+#[cfg(feature = "voice")]
 async fn run<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     mut ws: WebSocketStream<S>,
     identify: Value,
@@ -474,13 +567,15 @@ async fn run<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "voice")]
     use tokio_tungstenite::tungstenite::protocol::Role;
 
+    #[cfg(feature = "voice")]
     #[tokio::test]
     async fn handshake_filters_other_users_and_accepts_reversed_order() {
         let voice = Voice::default();
         voice.observe(&Event::Ready, r#"{"user":{"id":"1"}}"#);
-        let (tx, mut rx) = mpsc::channel(4);
+        let (tx, mut rx) = mpsc::unbounded_channel();
         voice.0.lock().unwrap().calls.insert("7".into(), tx);
         voice.observe(
             &Event::VoiceServerUpdate,
@@ -497,6 +592,66 @@ mod tests {
         assert_eq!(handshake(&mut rx, "3").await.unwrap().0, "right");
     }
 
+    #[tokio::test]
+    async fn external_audio_can_join_and_leave_through_the_gateway() {
+        let voice = Voice::default();
+        let (writer, mut outgoing) = mpsc::channel(2);
+        voice.attach(writer);
+        voice.observe(&Event::Ready, r#"{"user":{"id":"1"}}"#);
+
+        voice.join_channel("guild", "channel").await.unwrap();
+        let join: Value =
+            serde_json::from_str(outgoing.recv().await.unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(join["op"], 4);
+        assert_eq!(join["d"]["guild_id"], "guild");
+        assert_eq!(join["d"]["channel_id"], "channel");
+
+        voice.leave_channel("guild").await.unwrap();
+        let leave: Value =
+            serde_json::from_str(outgoing.recv().await.unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(leave["op"], 4);
+        assert_eq!(leave["d"]["guild_id"], "guild");
+        assert!(leave["d"]["channel_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn external_audio_requires_a_ready_gateway() {
+        let voice = Voice::default();
+        assert!(voice.join_channel("guild", "channel").await.is_err());
+        assert!(voice.leave_channel("guild").await.is_err());
+    }
+
+    #[cfg(feature = "voice")]
+    #[tokio::test]
+    async fn finish_waits_for_playback_and_disconnects_cleanly() {
+        let voice = Arc::new(Voice::default());
+        let (writer, mut outgoing) = mpsc::channel(1);
+        voice.attach(writer);
+        voice.observe(&Event::Ready, r#"{"user":{"id":"1"}}"#);
+        let (updates, _receiver) = mpsc::unbounded_channel();
+        voice
+            .0
+            .lock()
+            .unwrap()
+            .calls
+            .insert("guild".into(), updates.clone());
+        let (audio, _frames) = mpsc::channel(1);
+        let call = Call {
+            owner: voice.clone(),
+            guild: "guild".into(),
+            updates,
+            audio: Some(audio),
+            task: Some(tokio::spawn(async { Ok(()) })),
+        };
+
+        call.finish().await.unwrap();
+        let leave: Value =
+            serde_json::from_str(outgoing.recv().await.unwrap().to_text().unwrap()).unwrap();
+        assert!(leave["d"]["channel_id"].is_null());
+        assert!(!voice.0.lock().unwrap().calls.contains_key("guild"));
+    }
+
+    #[cfg(feature = "voice")]
     #[tokio::test]
     async fn local_voice_websocket_and_udp_negotiation() {
         timeout(Duration::from_secs(5),async{
@@ -533,6 +688,7 @@ mod tests {
         }).await.unwrap();
     }
 
+    #[cfg(feature = "voice")]
     #[tokio::test]
     async fn rtp_header_and_transport_round_trip() {
         let receiver = UdpSocket::bind("127.0.0.1:0").await.unwrap();

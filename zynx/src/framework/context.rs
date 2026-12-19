@@ -20,7 +20,7 @@ use serde_json::value::RawValue;
 pub struct Context {
     pub http: Arc<Http>,
     pub(crate) shard: Option<[u32; 2]>,
-    #[cfg(feature = "voice")]
+    #[cfg(any(feature = "voice", feature = "lavalink"))]
     pub(crate) voice: Option<Arc<crate::voice::Voice>>,
     pub(crate) cache: Arc<crate::cache::Cache>,
 }
@@ -30,7 +30,7 @@ impl Context {
         Self {
             http,
             shard: None,
-            #[cfg(feature = "voice")]
+            #[cfg(any(feature = "voice", feature = "lavalink"))]
             voice: None,
             cache: Arc::default(),
         }
@@ -183,7 +183,7 @@ impl<T> Ctx<T> {
         self.inner.shard
     }
     /// Available with sharded login and the guild voice states intent.
-    #[cfg(feature = "voice")]
+    #[cfg(any(feature = "voice", feature = "lavalink"))]
     pub fn voice(&self) -> Option<&Arc<crate::voice::Voice>> {
         self.inner.voice.as_ref()
     }
@@ -412,7 +412,7 @@ mod tests {
             r#"{
             "v":10,"user":{"id":"1","username":"bot","discriminator":"0"},
             "guilds":[],"session_id":"session","resume_gateway_url":"wss://gateway.example",
-            "application":{"id":"2","flags":0}
+            "application":{"id":"2","flags":0,"flags_new":"0"}
         }"#,
         )
         .decode()

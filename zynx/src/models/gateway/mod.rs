@@ -55,6 +55,19 @@ pub enum GatewayOpcodes {
     HeartbeatAck = 11,
     /// Request information about soundboard sounds in a set of guilds
     RequestSoundboardSounds = 31,
+    /// Request ephemeral channel information for channels in a guild
+    RequestChannelInfo = 43,
+}
+
+/// Gateway identify capability bits.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde_repr::Serialize_repr, serde_repr::Deserialize_repr,
+)]
+#[repr(u32)]
+pub enum GatewayCapabilityBits {
+    None = 0,
+    /// Deprecated; channel obfuscation now applies automatically.
+    ChannelObfuscation = 1 << 15,
 }
 
 /// See <https://discord.com/developers/docs/topics/opcodes-and-status-codes#gateway-gateway-close-event-codes>
@@ -111,6 +124,33 @@ pub enum GatewayCloseCodes {
     DisallowedIntents = 4014,
 }
 
+/// Ephemeral voice-channel data returned by a channel-info request.
+pub type GatewayChannelInfoDispatch =
+    _DataPayload<GatewayDispatchEvents, GatewayChannelInfoDispatchData>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayChannelInfoDispatchData {
+    pub guild_id: String,
+    pub channels: Vec<GatewayChannelInfoChannel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayChannelInfoChannel {
+    pub id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub status: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub voice_start_time: Option<Option<f64>>,
+}
+
 use bitflags::bitflags;
 
 bitflags! {
@@ -118,6 +158,7 @@ bitflags! {
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(transparent)]
     pub struct GatewayIntents: u64 {
+        const None = 0;
         const GUILDS                        = 1 << 0;
         const GUILD_MEMBERS                 = 1 << 1;
         const GUILD_MODERATION              = 1 << 2;
@@ -140,6 +181,7 @@ bitflags! {
         const GUILD_MESSAGE_POLLS           = 1 << 24;
         const DIRECT_MESSAGE_POLLS          = 1 << 25;
     }
+
 }
 
 impl GatewayIntents {
@@ -165,6 +207,28 @@ impl GatewayIntents {
 /// A creation of mine lol
 pub type GatewayDispatch<D = serde_json::Value> = _DataPayload<GatewayDispatchEvents, D>;
 
+/// Rate-limit notice sent for a gateway request that must be retried later.
+pub type GatewayRateLimitedDispatch =
+    _DataPayload<GatewayDispatchEvents, GatewayRateLimitedDispatchData>;
+pub type GatewayRateLimitedRequestGuildMembersDispatch = GatewayRateLimitedDispatch;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayRateLimitedDispatchData {
+    pub opcode: GatewayOpcodes,
+    pub retry_after: f64,
+    pub meta: GatewayRateLimitedMetadata,
+}
+
+pub type GatewayRateLimitedRequestGuildMembersDispatchData = GatewayRateLimitedDispatchData;
+pub type GatewayRateLimitedMetadata = GatewayRequestGuildMemberRateLimitMetadata;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayRequestGuildMemberRateLimitMetadata {
+    pub guild_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonce: Option<String>,
+}
+
 /// See <https://discord.com/developers/docs/topics/gateway-events#receive-events>
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -176,6 +240,7 @@ pub enum GatewayDispatchEvents {
     AutoModerationRuleUpdate,
     ChannelCreate,
     ChannelDelete,
+    ChannelInfo,
     ChannelPinsUpdate,
     ChannelUpdate,
     EntitlementCreate,
@@ -224,6 +289,7 @@ pub enum GatewayDispatchEvents {
     MessageReactionRemoveEmoji,
     MessageUpdate,
     PresenceUpdate,
+    RateLimited,
     Ready,
     Resumed,
     StageInstanceCreate,
@@ -241,9 +307,37 @@ pub enum GatewayDispatchEvents {
     TypingStart,
     UserUpdate,
     VoiceChannelEffectSend,
+    VoiceChannelStartTimeUpdate,
+    VoiceChannelStatusUpdate,
     VoiceServerUpdate,
     VoiceStateUpdate,
     WebhooksUpdate,
+}
+
+pub type GatewayVoiceChannelStatusUpdateDispatch =
+    _DataPayload<GatewayDispatchEvents, GatewayVoiceChannelStatusUpdateDispatchData>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayVoiceChannelStatusUpdateDispatchData {
+    pub id: String,
+    pub guild_id: String,
+    #[serde(deserialize_with = "crate::utils::serde::present_nullable")]
+    pub status: Option<Option<String>>,
+}
+
+pub type GatewayVoiceChannelStartTimeUpdateDispatch =
+    _DataPayload<GatewayDispatchEvents, GatewayVoiceChannelStartTimeUpdateDispatchData>;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GatewayVoiceChannelStartTimeUpdateDispatchData {
+    pub id: String,
+    pub guild_id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub voice_start_time: Option<Option<f64>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -253,6 +347,7 @@ pub enum GatewaySendPayload {
     GatewayIdentify(GatewayIdentify),
     GatewayRequestGuildMembers(GatewayRequestGuildMembers),
     GatewayRequestSoundboardSounds(GatewayRequestSoundboardSounds),
+    GatewayRequestChannelInfo(GatewayRequestChannelInfo),
     GatewayResume(GatewayResume),
     GatewayUpdatePresence(GatewayUpdatePresence),
     GatewayVoiceStateUpdate(GatewayVoiceStateUpdate),
@@ -280,6 +375,7 @@ pub enum GatewayDispatchPayload {
     GatewayAutoModerationRuleDeleteDispatch(GatewayAutoModerationRuleDeleteDispatch),
     GatewayAutoModerationRuleModifyDispatch(GatewayAutoModerationRuleModifyDispatch),
     GatewayChannelModifyDispatch(GatewayChannelModifyDispatch),
+    GatewayChannelInfoDispatch(GatewayChannelInfoDispatch),
     GatewayChannelPinsUpdateDispatch(GatewayChannelPinsUpdateDispatch),
     GatewayEntitlementModifyDispatch(GatewayEntitlementModifyDispatch),
     GatewayGuildAuditLogEntryCreateDispatch(GatewayGuildAuditLogEntryCreateDispatch),
@@ -322,6 +418,7 @@ pub enum GatewayDispatchPayload {
     GatewayMessageReactionRemoveEmojiDispatch(GatewayMessageReactionRemoveEmojiDispatch),
     GatewayMessageUpdateDispatch(GatewayMessageUpdateDispatch),
     GatewayPresenceUpdateDispatch(GatewayPresenceUpdateDispatch),
+    GatewayRateLimitedDispatch(GatewayRateLimitedDispatch),
     GatewayReadyDispatch(GatewayReadyDispatch),
     GatewayResumedDispatch(GatewayResumedDispatch),
     GatewaySoundboardSoundsDispatch(GatewaySoundboardSoundsDispatch),
@@ -338,6 +435,8 @@ pub enum GatewayDispatchPayload {
     GatewayTypingStartDispatch(GatewayTypingStartDispatch),
     GatewayUserUpdateDispatch(GatewayUserUpdateDispatch),
     GatewayVoiceChannelEffectSendDispatch(GatewayVoiceChannelEffectSendDispatch),
+    GatewayVoiceChannelStatusUpdateDispatch(GatewayVoiceChannelStatusUpdateDispatch),
+    GatewayVoiceChannelStartTimeUpdateDispatch(GatewayVoiceChannelStartTimeUpdateDispatch),
     GatewayVoiceServerUpdateDispatch(GatewayVoiceServerUpdateDispatch),
     GatewayVoiceStateUpdateDispatch(GatewayVoiceStateUpdateDispatch),
     GatewayWebhooksUpdateDispatch(GatewayWebhooksUpdateDispatch),
@@ -436,6 +535,7 @@ pub struct GatewayReadyDispatchData {
 pub struct GatewayReadyApplication {
     pub id: String,
     pub flags: u64,
+    pub flags_new: String,
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#resumed>
@@ -969,7 +1069,7 @@ pub struct GatewayGuildScheduledEventUserAddDispatchData {
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#guild-scheduled-event-user-remove>
 pub type GatewayGuildScheduledEventUserRemoveDispatch =
-    _DataPayload<GatewayDispatchEvents, GatewayGuildScheduledEventUserAddDispatchData>;
+    _DataPayload<GatewayDispatchEvents, GatewayGuildScheduledEventUserRemoveDispatchData>;
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#guild-scheduled-event-user-remove>
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1089,7 +1189,7 @@ pub struct GatewayInviteCreateDispatchData {
     /// See <https://discord.com/developers/docs/resources/invite#invite-object>
     pub code: String,
     /// The time at which the invite was created
-    pub created_at: i64,
+    pub created_at: String,
     /// The guild of the invite
     pub guild_id: Option<String>,
     /// The user that created the invite
@@ -1114,6 +1214,8 @@ pub struct GatewayInviteCreateDispatchData {
     pub temporary: bool,
     /// How many times the invite has been used (always will be `0`)
     pub uses: i64,
+    /// Roles assigned to users who accept the invite.
+    pub role_ids: Option<Vec<String>>,
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#invite-delete>
@@ -1206,6 +1308,8 @@ pub struct GatewayMessageEventExtraFields {
     ///
     /// See <https://discord.com/developers/docs/resources/user#user-object>
     pub mentions: Vec<APIUserWithMember>,
+    /// Channel type for the message.
+    pub channel_type: Option<crate::models::payloads::TextChannelType>,
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#message-delete>
@@ -1619,6 +1723,30 @@ pub struct GatewayIdentifyData {
     ///
     /// See <https://discord.com/developers/docs/topics/gateway#gateway-intents>
     pub intents: i64,
+    /// Optional Gateway capability bits.
+    pub capabilities: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayRequestChannelInfo {
+    pub op: GatewayOpcodes,
+    pub d: GatewayRequestChannelInfoData,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayRequestChannelInfoData {
+    pub guild_id: String,
+    pub fields: Vec<GatewayRequestChannelInfoField>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GatewayRequestChannelInfoField {
+    #[serde(rename = "status")]
+    Status,
+    #[serde(rename = "voice_start_time")]
+    VoiceStartTime,
+    Other(String),
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#identify-identify-connection-properties>
@@ -1833,6 +1961,7 @@ crate::utils::serde::numeric_union!(GatewaySendPayload, "/op", {
     6 => GatewayResume,
     8 => GatewayRequestGuildMembers,
     31 => GatewayRequestSoundboardSounds,
+    43 => GatewayRequestChannelInfo,
 });
 
 crate::utils::serde::numeric_union!(GatewayReceivePayload, "/op", {
@@ -1879,6 +2008,9 @@ impl<'de> Deserialize<'de> for GatewayDispatchPayload {
             }
             GatewayDispatchEvents::ChannelDelete => {
                 serde_json::from_value(value).map(Self::GatewayChannelModifyDispatch)
+            }
+            GatewayDispatchEvents::ChannelInfo => {
+                serde_json::from_value(value).map(Self::GatewayChannelInfoDispatch)
             }
             GatewayDispatchEvents::ChannelPinsUpdate => {
                 serde_json::from_value(value).map(Self::GatewayChannelPinsUpdateDispatch)
@@ -2023,6 +2155,9 @@ impl<'de> Deserialize<'de> for GatewayDispatchPayload {
             GatewayDispatchEvents::PresenceUpdate => {
                 serde_json::from_value(value).map(Self::GatewayPresenceUpdateDispatch)
             }
+            GatewayDispatchEvents::RateLimited => {
+                serde_json::from_value(value).map(Self::GatewayRateLimitedDispatch)
+            }
             GatewayDispatchEvents::Ready => {
                 serde_json::from_value(value).map(Self::GatewayReadyDispatch)
             }
@@ -2073,6 +2208,12 @@ impl<'de> Deserialize<'de> for GatewayDispatchPayload {
             }
             GatewayDispatchEvents::VoiceChannelEffectSend => {
                 serde_json::from_value(value).map(Self::GatewayVoiceChannelEffectSendDispatch)
+            }
+            GatewayDispatchEvents::VoiceChannelStatusUpdate => {
+                serde_json::from_value(value).map(Self::GatewayVoiceChannelStatusUpdateDispatch)
+            }
+            GatewayDispatchEvents::VoiceChannelStartTimeUpdate => {
+                serde_json::from_value(value).map(Self::GatewayVoiceChannelStartTimeUpdateDispatch)
             }
             GatewayDispatchEvents::VoiceServerUpdate => {
                 serde_json::from_value(value).map(Self::GatewayVoiceServerUpdateDispatch)

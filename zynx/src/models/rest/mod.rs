@@ -3,6 +3,7 @@
 // ---- Submodules (each should correspond to a `*.rs` file in this folder) ----
 
 pub mod application;
+pub mod application_identity_profile;
 pub mod audit_log;
 pub mod auto_moderation;
 pub mod channel;
@@ -13,6 +14,7 @@ pub mod guild;
 pub mod guild_scheduled_event;
 pub mod interactions;
 pub mod invite;
+pub mod lobby;
 pub mod monetization;
 pub mod oauth2;
 pub mod poll;
@@ -28,6 +30,8 @@ pub mod webhook;
 
 #[allow(ambiguous_glob_reexports, unused_imports)]
 pub use application::*;
+#[allow(ambiguous_glob_reexports, unused_imports)]
+pub use application_identity_profile::*;
 #[allow(ambiguous_glob_reexports, unused_imports)]
 pub use audit_log::*;
 #[allow(ambiguous_glob_reexports, unused_imports)]
@@ -48,6 +52,8 @@ pub use guild_scheduled_event::*;
 pub use interactions::*;
 #[allow(ambiguous_glob_reexports, unused_imports)]
 pub use invite::*;
+#[allow(ambiguous_glob_reexports, unused_imports)]
+pub use lobby::*;
 #[allow(ambiguous_glob_reexports, unused_imports)]
 pub use monetization::*;
 #[allow(ambiguous_glob_reexports, unused_imports)]

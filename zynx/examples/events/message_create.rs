@@ -30,12 +30,22 @@ async fn command(ctx: MessageContext) -> anyhow::Result<()> {
         }
         #[cfg(feature = "voice")]
         "!beep" => {
-            tokio::spawn(async move {
-                if let Err(error) = beep(&ctx).await {
+            ctx.reply("Joining voice to play a beep...").await?;
+            match beep(&ctx).await {
+                Ok(()) => ctx.reply("Beep!").await?,
+                Err(error) => {
                     zynx::log!("ERR", "Voice failed: {error}");
+                    ctx.reply(
+                        "I couldn't play audio. Check that the bot has Connect and Speak permissions and that voice is enabled.",
+                    )
+                    .await?;
                 }
-            });
+            }
             return Ok(());
+        }
+        #[cfg(not(feature = "voice"))]
+        "!beep" => {
+            "Voice playback is disabled. Restart with `--features examples,voice`.".to_owned()
         }
         _ => return Ok(()),
     };
@@ -45,20 +55,18 @@ async fn command(ctx: MessageContext) -> anyhow::Result<()> {
 
 #[cfg(feature = "voice")]
 async fn beep(ctx: &MessageContext) -> anyhow::Result<()> {
-    let Some(guild) = ctx.guild_id() else {
-        return Ok(());
-    };
-    let Some(voice) = ctx.voice() else {
-        return Ok(());
-    };
+    let guild = ctx
+        .guild_id()
+        .ok_or_else(|| anyhow::anyhow!("voice playback is only available in a server"))?;
+    let voice = ctx
+        .voice()
+        .ok_or_else(|| anyhow::anyhow!("voice is disabled for this client"))?;
     if !ctx
         .cache()
         .channel(ctx.channel_id())
         .is_some_and(|c| c["type"] == 2)
     {
-        ctx.reply("Send !beep in a voice channel's text chat.")
-            .await?;
-        return Ok(());
+        anyhow::bail!("send !beep in a voice channel's text chat");
     }
 
     let call = voice.join(guild, ctx.channel_id()).await?;

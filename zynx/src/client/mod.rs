@@ -17,6 +17,32 @@ fn jitter(min: u64, max: u64) -> u64 {
     min + RandomState::new().hash_one(()) % (max - min + 1)
 }
 
+async fn connect_with_retry<F, Fut, T>(
+    connect: F,
+    mut delay: std::time::Duration,
+) -> anyhow::Result<T>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = anyhow::Result<T>>,
+{
+    loop {
+        match connect().await {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                if error
+                    .downcast_ref::<gateway::ws::ResumeError>()
+                    .is_some_and(|error| matches!(error, gateway::ws::ResumeError::Fatal { .. }))
+                {
+                    return Err(error);
+                }
+                log!("WARN", "gateway connection failed: {error}");
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(std::time::Duration::from_secs(60));
+            }
+        }
+    }
+}
+
 /// High-level client.
 pub struct Client {
     token: String,
@@ -39,7 +65,16 @@ impl Client {
         });
 
         let http = Arc::new(Http::new(&token));
-        let inner_ctx = Arc::new(Context::new(Arc::clone(&http)));
+        let inner_ctx = Context::new(Arc::clone(&http));
+        #[cfg(any(feature = "voice", feature = "lavalink"))]
+        let inner_ctx = {
+            let mut context = inner_ctx;
+            if intents.contains(GatewayIntents::GUILD_VOICE_STATES) {
+                context.voice = Some(Arc::new(crate::voice::Voice::default()));
+            }
+            context
+        };
+        let inner_ctx = Arc::new(inner_ctx);
         let ctx = Ctx::new(inner_ctx);
 
         Self {
@@ -108,7 +143,8 @@ impl Client {
                 None => gateway::ws::connect(&self.token, self.intents.clone()).await,
             }
         };
-        *active = Some(connect().await?);
+        *active =
+            Some(connect_with_retry(&connect, Duration::from_millis(jitter(1000, 5000))).await?);
         loop {
             let gw = active.as_mut().expect("gateway exists while running");
             self.dispatch_session(gw, ctx).await?;
@@ -354,5 +390,69 @@ impl_event_shortcuts! {
 
     on_webhooks_update, once_webhooks_update:
         WebhooksUpdate => crate::models::gateway::GatewayWebhooksUpdateDispatchData,
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+
+    #[tokio::test(start_paused = true)]
+    async fn startup_retries_transient_gateway_errors() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let connect = {
+            let attempts = attempts.clone();
+            move || {
+                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if attempt == 0 {
+                        Err(anyhow::anyhow!("temporary connection error"))
+                    } else {
+                        Ok(42)
+                    }
+                }
+            }
+        };
+        let task = tokio::spawn(connect_with_retry(connect, Duration::from_secs(1)));
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(task.await.unwrap().unwrap(), 42);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn startup_does_not_retry_fatal_gateway_errors() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let connect = {
+            let attempts = attempts.clone();
+            move || {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                async { Err::<(), _>(crate::gateway::ws::ResumeError::Fatal { code: 4014 }.into()) }
+            }
+        };
+        assert!(
+            connect_with_retry(connect, Duration::from_millis(1))
+                .await
+                .is_err()
+        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[cfg(all(test, any(feature = "voice", feature = "lavalink")))]
+mod voice_tests {
+    use super::*;
+
+    #[test]
+    fn single_shard_login_enables_voice_when_requested() {
+        let voice = Client::new("test", GatewayIntents::GUILD_VOICE_STATES);
+        assert!(voice.ctx.voice().is_some());
+
+        let no_voice = Client::new("test", GatewayIntents::empty());
+        assert!(no_voice.ctx.voice().is_none());
+    }
 }
 mod shards;

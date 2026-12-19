@@ -3,10 +3,10 @@
 // Rust port and modifications (c) 2025 andrewdotdev
 
 use crate::models::payloads::{
-    APIApplicationRoleConnection, APIChannel, APIConnection, APIGuildMember, APIUser, GuildFeature,
+    APIApplicationRoleConnection, APIConnection, APIDMChannel, APIGuildMember, APIUser,
+    GuildFeature,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::HashMap;
 
 /// See <https://discord.com/developers/docs/resources/user#get-current-user>
@@ -49,6 +49,9 @@ pub struct RESTGetAPICurrentUserGuildsQuery {
     /// **Default:** `200`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
+    /// Only return guilds associated with the specified shard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shard: Option<u32>,
     /// Include approximate member and presence counts in response
     ///
     /// **Default:** `false`
@@ -83,7 +86,16 @@ pub struct RESTPostAPICurrentUserCreateDMChannelJSONBody {
 }
 
 /// See <https://discord.com/developers/docs/resources/user#create-dm>
-pub type RESTPostAPICurrentUserCreateDMChannelResult = APIChannel;
+pub type RESTPostAPICurrentUserCreateDMChannelResult = APIDMChannel;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RESTPostAPICurrentUserCreateGroupDMChannelJSONBody {
+    pub access_tokens: Vec<String>,
+    pub nicks: HashMap<String, String>,
+}
+
+pub type RESTPostAPICurrentUserCreateGroupDMChannelResult =
+    crate::models::payloads::APIGroupDMChannel;
 
 /// See <https://discord.com/developers/docs/resources/user#get-user-connections>
 pub type RESTGetAPICurrentUserConnectionsResult = Vec<APIConnection>;
@@ -102,8 +114,10 @@ pub struct RESTPutAPICurrentUserApplicationRoleConnectionJSONBody {
     pub platform_username: Option<String>,
     /// Object mapping application role connection metadata keys to their `string`-ified value (max 100 characters) for the user on the platform a bot has connected
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<HashMap<String, Value>>,
+    pub metadata: Option<HashMap<String, String>>,
 }
 
 /// See <https://discord.com/developers/docs/resources/user#update-user-application-role-connection>
 pub type RESTPutAPICurrentUserApplicationRoleConnectionResult = APIApplicationRoleConnection;
+
+pub type RESTDeleteAPICurrentUserApplicationRoleConnectionResult = ();

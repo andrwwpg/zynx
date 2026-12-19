@@ -29,6 +29,16 @@ pub struct APIBasePartialChannel {
     pub r#type: ChannelType,
 }
 
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum ThumbnailSize {
+    LargeResponsive = 0,
+    Large = 1,
+    MediumResponsive = 2,
+    Medium = 3,
+    Small = 4,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APINameableChannel {
     /// The name of the channel (1-100 characters)
@@ -436,6 +446,24 @@ pub enum ChannelType {
     GuildMedia = 16,
 }
 
+/// Channel types that can be restricted as application-command option choices.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum ApplicationCommandOptionAllowedChannelType {
+    GuildText = 0,
+    DM = 1,
+    GuildVoice = 2,
+    GroupDM = 3,
+    GuildCategory = 4,
+    GuildAnnouncement = 5,
+    AnnouncementThread = 10,
+    PublicThread = 11,
+    PrivateThread = 12,
+    GuildStageVoice = 13,
+    GuildForum = 15,
+    GuildMedia = 16,
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
 pub enum VideoQualityMode {
@@ -546,7 +574,12 @@ pub struct APIBaseMessageNoChannel {
     /// See <https://discord.com/developers/docs/resources/application#application-object>
     pub application: Option<APIApplication>,
     /// If the message is a response to an Interaction, this is the id of the interaction's application
-    pub application_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub application_id: Option<Option<String>>,
     /// Reference data sent with crossposted messages, replies, pins, and thread starter messages
     ///
     /// See <https://discord.com/developers/docs/resources/channel#message-reference-object-message-reference-structure>
@@ -619,6 +652,10 @@ pub struct APIBaseMessageNoChannel {
     pub message_snapshots: Option<Vec<APIMessageSnapshot>>,
     /// The call associated with the message
     pub call: Option<APIMessageCall>,
+    /// The custom client-side theme shared with the message.
+    pub shared_client_theme: Option<APIMessageSharedClientTheme>,
+    /// The user who triggered this message when different from the author.
+    pub actor: Option<APIUser>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#message-object-message-structure>
@@ -917,6 +954,24 @@ pub struct APIMessageCall {
     pub ended_timestamp: Option<String>,
 }
 
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum BaseThemeType {
+    Unset = 0,
+    Dark = 1,
+    Light = 2,
+    Darker = 3,
+    Midnight = 4,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIMessageSharedClientTheme {
+    pub colors: Vec<String>,
+    pub gradient_angle: f64,
+    pub base_mix: f64,
+    pub base_theme: Option<BaseThemeType>,
+}
+
 /// See <https://discord.com/developers/docs/resources/channel#role-subscription-data-object-role-subscription-data-object-structure>
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIMessageRoleSubscriptionData {
@@ -1048,6 +1103,7 @@ pub struct APIThreadMember {
 bitflags! {
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct ThreadMemberFlags: u32 {
+        const None = 0;
         /// **Unstable:** This thread member flag is currently not documented by Discord but has a known value which we will try to keep up to date.
         const HasInteracted = 1 << 0;
         /// **Unstable:** This thread member flag is currently not documented by Discord but has a known value which we will try to keep up to date.
@@ -1104,6 +1160,8 @@ pub struct APIEmbed {
     ///
     /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-video-structure>
     pub video: Option<APIEmbedVideo>,
+    /// Audio information.
+    pub audio: Option<APIEmbedAudio>,
     /// Provider information
     ///
     /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-provider-structure>
@@ -1118,6 +1176,11 @@ pub struct APIEmbed {
     ///
     /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-field-structure>
     pub fields: Option<Vec<APIEmbedField>>,
+    /// Components that make up component-type embeds.
+    pub components: Option<Vec<APIComponentEmbedContainer>>,
+    /// Embed flags combined as a bitfield.
+    #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
+    pub flags: Option<EmbedFlags>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-types>
@@ -1133,6 +1196,8 @@ pub enum EmbedType {
     /// Video embed
     #[serde(rename = "video")]
     Video,
+    /// Audio embed rendered with an inline audio player
+    Audio,
     /// Animated gif image embed rendered as a video embed
     #[serde(rename = "gifv")]
     GIFV,
@@ -1152,6 +1217,49 @@ pub enum EmbedType {
     PollResult,
 }
 
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+    #[serde(transparent)]
+    pub struct EmbedFlags: u32 {
+        const ContainsExplicitContent = 1 << 4;
+        const IsContentInventoryEntry = 1 << 5;
+        const ContainsGoreContent = 1 << 6;
+        const ContainsSelfHarmContent = 1 << 7;
+    }
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+    #[serde(transparent)]
+    pub struct EmbedMediaFlags: u32 {
+        const IsAnimated = 1 << 5;
+    }
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+    #[serde(transparent)]
+    pub struct UnfurledMediaItemFlags: u32 {
+        const IsAnimated = 1 << 0;
+    }
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+    #[serde(transparent)]
+    pub struct UnfurledMediaItemContentScanMetadataFlags: u32 {
+        const IsExplicitContent = 1 << 0;
+        const IsGoreContent = 1 << 1;
+        const IsSelfHarmContent = 1 << 2;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnfurledMediaItemContentScanMetadata {
+    #[serde(with = "crate::utils::serde::flags_numeric")]
+    pub flags: UnfurledMediaItemContentScanMetadataFlags,
+}
+
 /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-thumbnail-structure>
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIEmbedThumbnail {
@@ -1163,6 +1271,12 @@ pub struct APIEmbedThumbnail {
     pub height: Option<i64>,
     /// Width of thumbnail
     pub width: Option<i64>,
+    pub content_type: Option<String>,
+    pub placeholder: Option<String>,
+    pub placeholder_version: Option<i64>,
+    pub description: Option<String>,
+    #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
+    pub flags: Option<EmbedMediaFlags>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-video-structure>
@@ -1176,6 +1290,20 @@ pub struct APIEmbedVideo {
     pub height: Option<i64>,
     /// Width of video
     pub width: Option<i64>,
+    pub content_type: Option<String>,
+    pub placeholder: Option<String>,
+    pub placeholder_version: Option<i64>,
+    pub description: Option<String>,
+    #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
+    pub flags: Option<EmbedMediaFlags>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIEmbedAudio {
+    pub url: Option<String>,
+    pub proxy_url: Option<String>,
+    pub content_type: Option<String>,
+    pub description: Option<String>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-image-structure>
@@ -1189,6 +1317,12 @@ pub struct APIEmbedImage {
     pub height: Option<i64>,
     /// Width of image
     pub width: Option<i64>,
+    pub content_type: Option<String>,
+    pub placeholder: Option<String>,
+    pub placeholder_version: Option<i64>,
+    pub description: Option<String>,
+    #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
+    pub flags: Option<EmbedMediaFlags>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#embed-object-embed-provider-structure>
@@ -1274,6 +1408,11 @@ pub struct APIAttachment {
     pub duration_secs: Option<f64>,
     /// Base64 encoded bytearray representing a sampled waveform (currently for voice messages)
     pub waveform: Option<String>,
+    pub placeholder: Option<String>,
+    pub placeholder_version: Option<i64>,
+    pub clip_participants: Option<Vec<APIUser>>,
+    pub clip_created_at: Option<String>,
+    pub application: Option<APIApplication>,
     /// Attachment flags combined as a bitfield
     #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
     pub flags: Option<AttachmentFlags>,
@@ -1283,8 +1422,22 @@ bitflags! {
     /// See <https://discord.com/developers/docs/resources/channel#attachment-object-attachment-structure-attachment-flags>
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct AttachmentFlags: u32 {
+        /// This attachment is a clip from a stream.
+        const IsClip = 1 << 0;
+        /// This attachment is a media-channel thread thumbnail.
+        const IsThumbnail = 1 << 1;
         /// This attachment has been edited using the remix feature on mobile
         const IsRemix = 1 << 2;
+        /// This attachment is marked as a spoiler.
+        const IsSpoiler = 1 << 3;
+        /// This attachment was flagged as explicit content.
+        const ContainsExplicitContent = 1 << 4;
+        /// This attachment is animated.
+        const IsAnimated = 1 << 5;
+        /// This attachment was flagged as gore.
+        const ContainsGoreContent = 1 << 6;
+        /// This attachment was flagged as self-harm content.
+        const ContainsSelfHarmContent = 1 << 7;
     }
 }
 
@@ -1379,6 +1532,24 @@ pub enum ComponentType {
     ContentInventoryEntry = 16,
     /// Container that visually groups a set of components
     Container = 17,
+    /// Container associating a label and description with a component
+    Label = 18,
+    /// Component for uploading files
+    FileUpload = 19,
+    /// Single-choice set of radio group option
+    RadioGroup = 21,
+    /// Multi-select group of checkboxes
+    CheckboxGroup = 22,
+    /// Single checkbox for binary choice
+    Checkbox = 23,
+    /// Collapsible content group
+    Collapsible = 24,
+    /// Overflow menu
+    OverflowMenu = 25,
+    /// Action item in an overflow menu
+    MenuActionItem = 26,
+    /// Color picker for modals
+    ColorPicker = 28,
 }
 
 /// An Action Row is a top-level layout component used in messages and modals.
@@ -1527,6 +1698,58 @@ pub enum ButtonStyle {
     Link = 5,
     /// Purchase
     Premium = 6,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum MenuActionItemStyle {
+    Default = 1,
+    Danger = 2,
+    Link = 3,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIOverflowMenuComponent {
+    pub groups: Vec<APIOverflowMenuGroup>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIOverflowMenuGroup {
+    pub label: Option<String>,
+    pub components: Vec<APIMenuActionItemComponent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIMenuActionItemComponentWithCustomId {
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+    pub disabled: Option<bool>,
+    pub label: String,
+    pub description: Option<String>,
+    pub emoji: Option<APIMessageComponentEmoji>,
+    pub style: Option<MenuActionItemStyle>,
+    pub custom_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIMenuActionItemComponentWithURL {
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+    pub disabled: Option<bool>,
+    pub label: String,
+    pub description: Option<String>,
+    pub emoji: Option<APIMessageComponentEmoji>,
+    pub style: MenuActionItemStyle,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum APIMenuActionItemComponent {
+    WithCustomId(APIMenuActionItemComponentWithCustomId),
+    WithURL(APIMenuActionItemComponentWithURL),
 }
 
 /// See <https://discord.com/developers/docs/components/reference#text-input-text-input-styles>
@@ -1782,6 +2005,81 @@ pub struct APITextInputComponent {
     pub id: Option<i32>,
 }
 
+pub type FileUploadType = String;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIFileUploadComponent {
+    pub custom_id: String,
+    pub min_values: Option<u8>,
+    pub max_values: Option<u8>,
+    pub file_types: Option<Vec<FileUploadType>>,
+    pub required: Option<bool>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIRadioGroupComponent {
+    pub custom_id: String,
+    pub options: Vec<APIRadioGroupOption>,
+    pub required: Option<bool>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIRadioGroupOption {
+    pub value: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub default: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APICheckboxGroupComponent {
+    pub custom_id: String,
+    pub options: Vec<APICheckboxGroupOption>,
+    pub min_values: Option<u8>,
+    pub max_values: Option<u8>,
+    pub required: Option<bool>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APICheckboxGroupOption {
+    pub value: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub default: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APICheckboxComponent {
+    pub custom_id: String,
+    pub default: Option<bool>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIColorPickerComponent {
+    pub custom_id: String,
+    pub required: Option<bool>,
+    pub default: Option<u32>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APILabelComponent {
+    pub label: String,
+    pub description: Option<String>,
+    pub component: APIComponentInLabel,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
 pub enum UnfurledMediaItemLoadingState {
@@ -1809,7 +2107,9 @@ pub struct APIUnfurledMediaItem {
     /// See <https://en.wikipedia.org/wiki/Media_type>
     pub content_type: Option<String>,
     pub loading_state: Option<UnfurledMediaItemLoadingState>,
-    pub flags: Option<i64>,
+    #[serde(default, with = "crate::utils::serde::flags_numeric_opt")]
+    pub flags: Option<UnfurledMediaItemFlags>,
+    pub content_scan_metadata: Option<UnfurledMediaItemContentScanMetadata>,
     /// The id of the uploaded attachment. This field is ignored and provided by the API as part of the response
     pub attachment_id: Option<String>,
 }
@@ -1865,6 +2165,8 @@ pub struct APIThumbnailComponent {
     ///
     /// **Default:** `false`
     pub spoiler: Option<bool>,
+    /// The thumbnail's layout size.
+    pub size: Option<ThumbnailSize>,
     /// The type of the component
     pub r#type: ComponentType,
     /// 32 bit integer used as an optional identifier for component
@@ -1919,6 +2221,8 @@ pub struct APIFileComponent {
     ///
     /// **Default:** `false`
     pub spoiler: Option<bool>,
+    pub name: Option<String>,
+    pub size: Option<i64>,
     /// The type of the component
     pub r#type: ComponentType,
     /// 32 bit integer used as an optional identifier for component
@@ -1981,6 +2285,59 @@ pub struct APIContainerComponent {
     pub id: Option<i32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APICollapsibleComponent {
+    pub items: Vec<APICollapsibleItem>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APICollapsibleItem {
+    pub label: String,
+    pub description: Option<String>,
+    pub expanded: Option<bool>,
+    pub components: Vec<APIComponentInCollapsibleItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIComponentEmbedButton {
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+    pub style: ButtonStyle,
+    pub disabled: Option<bool>,
+    pub label: Option<String>,
+    pub emoji: Option<APIMessageComponentEmoji>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIComponentEmbedSection {
+    pub components: Vec<APITextDisplayComponent>,
+    pub accessory: APISectionAccessoryComponent,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIComponentEmbedContainer {
+    pub accent_color: Option<i64>,
+    pub spoiler: Option<bool>,
+    pub components: Vec<APIComponentInEmbedContainer>,
+    pub r#type: ComponentType,
+    pub id: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum APIComponentInEmbedContainer {
+    APIActionRowComponent(APIActionRowComponent<APIComponentEmbedButton>),
+    APIComponentEmbedSection(APIComponentEmbedSection),
+    APIMediaGalleryComponent(APIMediaGalleryComponent),
+    APISeparatorComponent(APISeparatorComponent),
+    APITextDisplayComponent(APITextDisplayComponent),
+}
+
 /// See <https://discord.com/developers/docs/resources/channel#message-snapshot-object>
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIMessageSnapshot {
@@ -2001,6 +2358,7 @@ bitflags! {
     /// See <https://discord.com/developers/docs/resources/channel#channel-object-channel-flags>
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct ChannelFlags: u32 {
+        const None = 0;
         /// **Unstable:** This channel flag is currently not documented by Discord but has a known value which we will try to keep up to date.
         const GuildFeedRemoved = 1 << 0;
         /// This thread is pinned to the top of its parent forum channel
@@ -2020,6 +2378,10 @@ bitflags! {
         const IsScheduledForDeletion = 1 << 9;
         /// Whether media download options are hidden.
         const HideMediaDownloadOptions = 1 << 15;
+        /// Channel metadata is obfuscated because the current user cannot view the channel.
+        const ChannelObfuscated = 1 << 17;
+        /// The channel's contents are hidden behind a spoiler opt-in.
+        const IsSpoilerChannel = 1 << 21;
     }
 }
 
@@ -2034,6 +2396,7 @@ pub enum APIMessageComponent {
     APIActionRowComponent(APIActionRowComponent<APIComponentInMessageActionRow>),
     APIButtonComponent(APIButtonComponent),
     APIContainerComponent(APIContainerComponent),
+    APICollapsibleComponent(APICollapsibleComponent),
     APIFileComponent(APIFileComponent),
     APIMediaGalleryComponent(APIMediaGalleryComponent),
     APISectionComponent(APISectionComponent),
@@ -2041,6 +2404,8 @@ pub enum APIMessageComponent {
     APISeparatorComponent(APISeparatorComponent),
     APITextDisplayComponent(APITextDisplayComponent),
     APIThumbnailComponent(APIThumbnailComponent),
+    APIOverflowMenuComponent(APIOverflowMenuComponent),
+    APILabelComponent(APILabelComponent),
 }
 
 /// See <https://discord.com/developers/docs/components/reference>
@@ -2049,6 +2414,7 @@ pub enum APIMessageComponent {
 pub enum APIMessageTopLevelComponent {
     APIActionRowComponent(APIActionRowComponent<APIComponentInMessageActionRow>),
     APIContainerComponent(APIContainerComponent),
+    APICollapsibleComponent(APICollapsibleComponent),
     APIFileComponent(APIFileComponent),
     APIMediaGalleryComponent(APIMediaGalleryComponent),
     APISectionComponent(APISectionComponent),
@@ -2062,6 +2428,8 @@ pub enum APIMessageTopLevelComponent {
 pub enum APIModalComponent {
     APIActionRowComponent(APIActionRowComponent<APIComponentInModalActionRow>),
     APIComponentInModalActionRow(APIComponentInModalActionRow),
+    APILabelComponent(APILabelComponent),
+    APITextDisplayComponent(APITextDisplayComponent),
 }
 
 /// See <https://discord.com/developers/docs/components/reference#action-row>
@@ -2073,6 +2441,7 @@ pub type APIComponentInActionRow = APIComponentInMessageActionRow;
 pub enum APIComponentInMessageActionRow {
     APIButtonComponent(APIButtonComponent),
     APISelectMenuComponent(APISelectMenuComponent),
+    APIOverflowMenuComponent(APIOverflowMenuComponent),
 }
 
 /// See <https://discord.com/developers/docs/components/reference#action-row>
@@ -2084,12 +2453,37 @@ pub type APIComponentInModalActionRow = APITextInputComponent;
 pub enum APISectionAccessoryComponent {
     APIButtonComponent(APIButtonComponent),
     APIThumbnailComponent(APIThumbnailComponent),
+    APIOverflowMenuComponent(APIOverflowMenuComponent),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum APIComponentInLabel {
+    APICheckboxComponent(APICheckboxComponent),
+    APICheckboxGroupComponent(APICheckboxGroupComponent),
+    APIColorPickerComponent(APIColorPickerComponent),
+    APIFileUploadComponent(APIFileUploadComponent),
+    APIRadioGroupComponent(APIRadioGroupComponent),
+    APISelectMenuComponent(APISelectMenuComponent),
+    APITextInputComponent(APITextInputComponent),
 }
 
 /// See <https://discord.com/developers/docs/components/reference#container>
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum APIComponentInContainer {
+    APIActionRowComponent(APIActionRowComponent<APIComponentInMessageActionRow>),
+    APICollapsibleComponent(APICollapsibleComponent),
+    APIFileComponent(APIFileComponent),
+    APIMediaGalleryComponent(APIMediaGalleryComponent),
+    APISectionComponent(APISectionComponent),
+    APISeparatorComponent(APISeparatorComponent),
+    APITextDisplayComponent(APITextDisplayComponent),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum APIComponentInCollapsibleItem {
     APIActionRowComponent(APIActionRowComponent<APIComponentInMessageActionRow>),
     APIFileComponent(APIFileComponent),
     APIMediaGalleryComponent(APIMediaGalleryComponent),
@@ -2123,6 +2517,108 @@ pub struct APIMessagePin {
     pub pinned_at: String,
     /// The pinned message
     pub message: APIMessage,
+}
+
+/// Message authors that can be included or excluded in a guild message search.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MessageSearchAuthorType {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "bot")]
+    Bot,
+    #[serde(rename = "webhook")]
+    Webhook,
+    #[serde(rename = "-user")]
+    NotUser,
+    #[serde(rename = "-bot")]
+    NotBot,
+    #[serde(rename = "-webhook")]
+    NotWebhook,
+}
+
+/// Message contents or attachments that can be included or excluded in a search.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MessageSearchHasType {
+    #[serde(rename = "image")]
+    Image,
+    #[serde(rename = "sound")]
+    Sound,
+    #[serde(rename = "video")]
+    Video,
+    #[serde(rename = "file")]
+    File,
+    #[serde(rename = "sticker")]
+    Sticker,
+    #[serde(rename = "embed")]
+    Embed,
+    #[serde(rename = "link")]
+    Link,
+    #[serde(rename = "poll")]
+    Poll,
+    #[serde(rename = "snapshot")]
+    Snapshot,
+    #[serde(rename = "-image")]
+    NotImage,
+    #[serde(rename = "-sound")]
+    NotSound,
+    #[serde(rename = "-video")]
+    NotVideo,
+    #[serde(rename = "-file")]
+    NotFile,
+    #[serde(rename = "-sticker")]
+    NotSticker,
+    #[serde(rename = "-embed")]
+    NotEmbed,
+    #[serde(rename = "-link")]
+    NotLink,
+    #[serde(rename = "-poll")]
+    NotPoll,
+    #[serde(rename = "-snapshot")]
+    NotSnapshot,
+}
+
+/// Broad categories of embeds used to filter guild message searches.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MessageSearchEmbedType {
+    #[serde(rename = "image")]
+    Image,
+    #[serde(rename = "video")]
+    Video,
+    #[serde(rename = "gif")]
+    Gif,
+    #[serde(rename = "sound")]
+    Sound,
+    #[serde(rename = "article")]
+    Article,
+}
+
+/// Sort order for guild message search results.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MessageSearchSortMode {
+    #[serde(rename = "timestamp")]
+    Timestamp,
+    #[serde(rename = "relevance")]
+    Relevance,
+}
+
+/// Returned when the guild's search index is not ready.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIMessageSearchIndexNotReadyResponse {
+    pub message: String,
+    pub code: i64,
+    pub documents_indexed: i64,
+    pub retry_after: f64,
+}
+
+/// Guild message search results. Search responses do not include message reactions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIMessageSearchResult {
+    pub doing_deep_historical_index: bool,
+    pub documents_indexed: Option<i64>,
+    pub total_results: i64,
+    pub messages: Vec<Vec<APIMessage>>,
+    pub threads: Option<Vec<APIThreadChannel>>,
+    pub members: Option<Vec<APIThreadMember>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2307,6 +2803,7 @@ crate::utils::serde::numeric_union!(APIMessageComponent, "/type", {
     1 => APIActionRowComponent,
     2 => APIButtonComponent,
     3 | 5 | 6 | 7 | 8 => APISelectMenuComponent,
+    18 => APILabelComponent,
     9 => APISectionComponent,
     10 => APITextDisplayComponent,
     11 => APIThumbnailComponent,
@@ -2314,6 +2811,8 @@ crate::utils::serde::numeric_union!(APIMessageComponent, "/type", {
     13 => APIFileComponent,
     14 => APISeparatorComponent,
     17 => APIContainerComponent,
+    24 => APICollapsibleComponent,
+    25 => APIOverflowMenuComponent,
 });
 
 crate::utils::serde::numeric_union!(APIMessageTopLevelComponent, "/type", {
@@ -2324,19 +2823,42 @@ crate::utils::serde::numeric_union!(APIMessageTopLevelComponent, "/type", {
     13 => APIFileComponent,
     14 => APISeparatorComponent,
     17 => APIContainerComponent,
+    24 => APICollapsibleComponent,
 });
 
 crate::utils::serde::numeric_union!(APIComponentInMessageActionRow, "/type", {
     2 => APIButtonComponent,
     3 | 5 | 6 | 7 | 8 => APISelectMenuComponent,
+    25 => APIOverflowMenuComponent,
 });
 
 crate::utils::serde::numeric_union!(APISectionAccessoryComponent, "/type", {
     2 => APIButtonComponent,
     11 => APIThumbnailComponent,
+    25 => APIOverflowMenuComponent,
+});
+
+crate::utils::serde::numeric_union!(APIComponentInLabel, "/type", {
+    3 | 5 | 6 | 7 | 8 => APISelectMenuComponent,
+    4 => APITextInputComponent,
+    19 => APIFileUploadComponent,
+    21 => APIRadioGroupComponent,
+    22 => APICheckboxGroupComponent,
+    23 => APICheckboxComponent,
+    28 => APIColorPickerComponent,
 });
 
 crate::utils::serde::numeric_union!(APIComponentInContainer, "/type", {
+    1 => APIActionRowComponent,
+    24 => APICollapsibleComponent,
+    9 => APISectionComponent,
+    10 => APITextDisplayComponent,
+    12 => APIMediaGalleryComponent,
+    13 => APIFileComponent,
+    14 => APISeparatorComponent,
+});
+
+crate::utils::serde::numeric_union!(APIComponentInCollapsibleItem, "/type", {
     1 => APIActionRowComponent,
     9 => APISectionComponent,
     10 => APITextDisplayComponent,
@@ -2345,9 +2867,19 @@ crate::utils::serde::numeric_union!(APIComponentInContainer, "/type", {
     14 => APISeparatorComponent,
 });
 
+crate::utils::serde::numeric_union!(APIComponentInEmbedContainer, "/type", {
+    1 => APIActionRowComponent,
+    9 => APIComponentEmbedSection,
+    10 => APITextDisplayComponent,
+    12 => APIMediaGalleryComponent,
+    14 => APISeparatorComponent,
+});
+
 crate::utils::serde::numeric_union!(APIModalComponent, "/type", {
     1 => APIActionRowComponent,
     4 => APIComponentInModalActionRow,
+    10 => APITextDisplayComponent,
+    18 => APILabelComponent,
 });
 
 crate::utils::serde::numeric_union!(APIAutoPopulatedSelectMenuComponent, "/type", {
@@ -2370,6 +2902,23 @@ crate::utils::serde::numeric_union!(APIButtonComponent, "/style", {
     5 => APIButtonComponentWithURL,
     6 => APIButtonComponentWithSKUId,
 });
+
+impl<'de> Deserialize<'de> for APIMenuActionItemComponent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let style = value.get("style").and_then(serde_json::Value::as_u64);
+        if style == Some(MenuActionItemStyle::Link as u64) {
+            serde_json::from_value(value)
+                .map(Self::WithURL)
+                .map_err(D::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(Self::WithCustomId)
+                .map_err(D::Error::custom)
+        }
+    }
+}
 
 /// Fields present in a MESSAGE_UPDATE patch. Missing fields are unchanged.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

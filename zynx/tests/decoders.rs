@@ -26,6 +26,10 @@ fn gateway_control_packets_use_numeric_opcodes() {
         variant::<GatewayReceivePayload>(json!({"op":op,"d":data,"s":null,"t":null}), expected);
     }
     variant::<GatewaySendPayload>(json!({"op":1,"d":42}), "GatewayHeartbeat");
+    variant::<GatewaySendPayload>(
+        json!({"op":43,"d":{"guild_id":"1","fields":["status","future_field"]}}),
+        "GatewayRequestChannelInfo",
+    );
     assert!(serde_json::from_value::<GatewayReceivePayload>(json!({"op":99,"d":null})).is_err());
     assert!(serde_json::from_value::<GatewayReceivePayload>(json!({"op":10,"d":null})).is_err());
 }
@@ -48,6 +52,13 @@ fn dispatch_uses_event_name_even_when_data_shapes_match() {
     variant::<GatewayDispatchPayload>(
         json!({"op":0,"s":42,"t":"RESUMED","d":{}}),
         "GatewayResumedDispatch",
+    );
+    variant::<GatewayDispatchPayload>(
+        json!({
+            "op":0,"s":43,"t":"RATE_LIMITED",
+            "d":{"opcode":8,"retry_after":1.5,"meta":{"guild_id":"2","nonce":"members"}}
+        }),
+        "GatewayRateLimitedDispatch",
     );
     assert!(
         serde_json::from_value::<GatewayDispatchPayload>(
@@ -194,7 +205,7 @@ fn command_option_types_preserve_distinct_snowflake_variants() {
 #[test]
 fn rest_command_type_wins_over_extra_description() {
     variant::<RESTPostAPIApplicationCommandsJSONBody>(
-        json!({"type":4,"name":"launch","description":"activity"}),
+        json!({"type":4,"name":"launch","description":"activity","handler":1}),
         "PrimaryEntryPoint",
     );
     variant::<RESTPostAPIApplicationCommandsJSONBody>(
@@ -202,7 +213,10 @@ fn rest_command_type_wins_over_extra_description() {
         "ContextMenu",
     );
     variant::<RESTPostAPIApplicationCommandsJSONBody>(
-        json!({"name":"command","description":"description"}),
+        json!({
+            "name":"command","description":"description",
+            "options":[{"type":3,"name":"text","description":"text","required":false}]
+        }),
         "ChatInput",
     );
 }
@@ -240,6 +254,67 @@ fn nullable_rest_flags_keep_all_three_states() {
 }
 
 #[test]
+fn recent_model_additions_round_trip_with_wire_values() {
+    let change: APIAuditLogChange =
+        decode(json!({"key":"default_channel_ids","new_value":["123"]}));
+    assert_eq!(
+        change.key,
+        AuditLogChangeKey::Known(AuditLogChangeKeyKnown::DefaultChannelIds)
+    );
+    assert_eq!(
+        serde_json::to_value(change).unwrap()["key"],
+        json!("default_channel_ids")
+    );
+
+    let profile: APIApplicationIdentityProfile =
+        decode(json!({"username":null,"metadata":null,"data":null}));
+    assert_eq!(profile.username, Some(None));
+    assert_eq!(
+        serde_json::to_value(profile).unwrap(),
+        json!({"username":null,"metadata":null,"data":null})
+    );
+
+    let option: APIApplicationCommandBasicOption = decode(json!({
+        "type":3,
+        "name":"colour",
+        "description":"Choose a colour",
+        "name_localized":"color",
+        "description_localized":"Pick a color"
+    }));
+    assert!(matches!(
+        option,
+        APIApplicationCommandBasicOption::String(_)
+    ));
+
+    let search: APIMessageSearchResult = decode(json!({
+        "doing_deep_historical_index":false,
+        "total_results":0,
+        "messages":[]
+    }));
+    assert_eq!(search.total_results, 0);
+
+    variant::<GatewayDispatchPayload>(
+        json!({
+            "op":0,
+            "s":1,
+            "t":"CHANNEL_INFO",
+            "d":{"guild_id":"1","channels":[{"id":"2","status":null,"voice_start_time":null}]}
+        }),
+        "GatewayChannelInfoDispatch",
+    );
+
+    let query: GatewayURLQuery = decode(json!({
+        "v":"10",
+        "encoding":"json",
+        "compress":"zstd-stream"
+    }));
+    assert_eq!(
+        serde_json::to_value(query).unwrap()["compress"],
+        json!("zstd-stream")
+    );
+}
+
+#[test]
 fn voice_packets_use_numeric_opcode_and_combined_speaking_flags() {
     variant::<VoiceReceivePayload>(json!({"op":9,"d":{}}), "VoiceResumed");
     variant::<VoiceReceivePayload>(
@@ -249,6 +324,10 @@ fn voice_packets_use_numeric_opcode_and_combined_speaking_flags() {
     variant::<VoiceReceivePayload>(
         json!({"op":5,"d":{"user_id":"1","ssrc":2,"speaking":3}}),
         "VoiceSpeaking",
+    );
+    variant::<VoiceSendPayload>(
+        json!({"op":15,"d":{"any":75,"123":0}}),
+        "VoiceMediaSinkWants",
     );
 }
 
@@ -302,4 +381,39 @@ fn incomplete_oauth_credentials_do_not_silently_become_absent() {
         json!({"client_id":"1","client_secret":"test"}),
         "With",
     );
+    assert_eq!(
+        serde_json::to_value(RESTOAuth2TokenPublicClientCredentials {
+            client_id: "1".into()
+        })
+        .unwrap(),
+        json!({"client_id":"1"})
+    );
+}
+
+#[test]
+fn newly_added_model_names_preserve_their_wire_shapes() {
+    let field: APIBaseApplicationIdentityProfileDynamicField<
+        ApplicationIdentityProfileDynamicFieldType,
+        String,
+    > = decode(json!({"type":1,"name":"rank","value":"gold"}));
+    assert_eq!(
+        field.r#type,
+        ApplicationIdentityProfileDynamicFieldType::String
+    );
+    assert_eq!(
+        serde_json::to_value(field).unwrap(),
+        json!({"type":1,"name":"rank","value":"gold"})
+    );
+
+    let query: RESTDeleteAPIWebhookWithTokenMessageQuery = decode(json!({"thread_id":"123"}));
+    assert_eq!(query.thread_id.as_deref(), Some("123"));
+    assert_eq!(
+        serde_json::to_value(query).unwrap(),
+        json!({"thread_id":"123"})
+    );
+
+    let body: RESTPostAPISendSoundboardSoundJSONBody =
+        decode(json!({"sound_id":"456","source_guild_id":"789"}));
+    assert_eq!(body.sound_id, "456");
+    assert_eq!(body.source_guild_id.as_deref(), Some("789"));
 }

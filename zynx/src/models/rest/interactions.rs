@@ -8,9 +8,10 @@ use super::webhook::{
     RESTPatchAPIWebhookWithTokenMessageResult, RESTPostAPIWebhookWithTokenWaitResult,
 };
 use crate::models::payloads::{
-    APIApplicationCommand, APIApplicationCommandPermission, APIGuildApplicationCommandPermissions,
-    APIInteractionResponse, APIInteractionResponseCallbackData, APIMessage, ApplicationCommandType,
-    InteractionResponseType, InteractionType,
+    APIApplicationCommand, APIApplicationCommandOption, APIApplicationCommandPermission,
+    APIGuildApplicationCommandPermissions, APIInteractionResponse,
+    APIInteractionResponseCallbackData, APIMessage, ApplicationCommandType,
+    EntryPointCommandHandlerType, InteractionResponseType, InteractionType,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,6 +53,8 @@ pub struct RESTPostAPIChatInputApplicationCommandsJSONBody {
     pub description: String,
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub r#type: Option<ApplicationCommandType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<APIApplicationCommandOption>>,
 }
 
 /// See <https://discord.com/developers/docs/interactions/application-commands#create-global-application-command>
@@ -70,6 +73,10 @@ pub struct RESTPostAPIPrimaryEntryPointApplicationCommandJSONBody {
     pub base: RESTPostAPIBaseApplicationCommandsJSONBody,
     #[serde(rename = "type")]
     pub r#type: ApplicationCommandType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handler: Option<EntryPointCommandHandlerType>,
 }
 
 /// See <https://discord.com/developers/docs/interactions/application-commands#create-global-application-command>

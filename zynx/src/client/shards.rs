@@ -94,7 +94,7 @@ impl Client {
             shard: Some([id, group.total]),
             ..(*self.ctx.inner).clone()
         };
-        #[cfg(feature = "voice")]
+        #[cfg(any(feature = "voice", feature = "lavalink"))]
         let context = if self
             .intents
             .contains(crate::models::gateway::GatewayIntents::GUILD_VOICE_STATES)
@@ -111,7 +111,7 @@ impl Client {
     }
 
     pub(super) async fn dispatch_session(&self, gw: &mut Gateway, ctx: &Ctx) -> anyhow::Result<()> {
-        #[cfg(feature = "voice")]
+        #[cfg(any(feature = "voice", feature = "lavalink"))]
         if let Some(voice) = ctx.voice() {
             voice.attach(gw.writer_tx.clone());
             // Continue reading voice state while a handler is waiting for its join.
@@ -119,8 +119,9 @@ impl Client {
             let read = async {
                 while let Some(event) = gw.events_rx.recv().await {
                     voice.observe(&event.t, event.d.get());
-                    tx.try_send(Arc::new(event))
-                        .map_err(|_| anyhow::anyhow!("voice handler queue full"))?;
+                    tx.send(Arc::new(event))
+                        .await
+                        .map_err(|_| anyhow::anyhow!("voice handler queue closed"))?;
                 }
                 drop(tx);
                 Ok::<_, anyhow::Error>(())

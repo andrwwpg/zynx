@@ -5,13 +5,14 @@
 use super::poll::RESTAPIPoll;
 use crate::models::payloads::{
     APIAllowedMentions, APIChannel, APIEmbed, APIExtendedInvite, APIFollowedChannel,
-    APIGuildForumDefaultReactionEmoji, APIGuildForumTag, APIMessage, APIMessagePin,
-    APIMessageTopLevelComponent, APIThreadList, APIThreadMember, APIUser, ChannelFlags,
-    ChannelType, ForumLayoutType, InviteTargetType, MessageFlags, OverwriteType, SortOrderType,
-    ThreadAutoArchiveDuration, ThreadChannelType, VideoQualityMode,
+    APIGuildForumDefaultReactionEmoji, APIMessage, APIMessagePin, APIMessageSharedClientTheme,
+    APIMessageTopLevelComponent, APIThreadChannel, APIThreadList, APIThreadMember, APIUser,
+    ChannelFlags, ChannelType, ForumLayoutType, InviteTargetType, MessageFlags, OverwriteType,
+    SortOrderType, ThreadAutoArchiveDuration, ThreadChannelType, VideoQualityMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// A helper for fields that accept either a `String` or an ISO8601 string timestamp.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -43,6 +44,73 @@ pub struct RESTAPIAttachment {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waveform: Option<String>,
+    /// Whether to mark the attachment as a spoiler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_spoiler: Option<bool>,
+}
+
+/// Forum tag metadata for creating a channel.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTPostAPIGuildChannelForumTagJSONBody {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moderated: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub emoji_id: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub emoji_name: Option<Option<String>>,
+}
+
+/// Forum tag metadata for modifying a channel.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTPatchAPIChannelForumTagJSONBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moderated: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub emoji_id: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub emoji_name: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+pub struct RESTGetAPIChannelMemberPermissionsQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub implicit: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct RESTGetAPIChannelMemberPermissionsResult {
+    pub permissions: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+pub struct RESTGetAPIChannelRolePermissionsQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub implicit: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct RESTGetAPIChannelRolePermissionsResult {
+    pub permissions: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -89,6 +157,9 @@ pub struct RESTPatchAPIChannelJSONBody {
     /// Channel types: all
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Base64 encoded icon for group DMs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 
     /// The type of channel; only conversion between `text` and `news`
     /// is supported and only in guilds with the "NEWS" feature
@@ -180,8 +251,12 @@ pub struct RESTPatchAPIChannelJSONBody {
     /// Default duration for newly created threads, in minutes, to automatically archive the thread after recent activity
     ///
     /// Channel types: text, news, forum, media
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_auto_archive_duration: Option<ThreadAutoArchiveDuration>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub default_auto_archive_duration: Option<Option<ThreadAutoArchiveDuration>>,
 
     /// Channel flags combined as a bit field.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,7 +267,7 @@ pub struct RESTPatchAPIChannelJSONBody {
     ///
     /// Channel types: forum, media
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub available_tags: Option<Vec<APIGuildForumTag>>,
+    pub available_tags: Option<Vec<RESTPatchAPIChannelForumTagJSONBody>>,
 
     /// Whether non-moderators can add other non-moderators to the thread
     ///
@@ -203,8 +278,12 @@ pub struct RESTPatchAPIChannelJSONBody {
     /// The emoji to show in the add reaction button on a thread in a thread-only channel
     ///
     /// Channel types: forum, media
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_reaction_emoji: Option<APIGuildForumDefaultReactionEmoji>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub default_reaction_emoji: Option<Option<APIGuildForumDefaultReactionEmoji>>,
 
     /// The initial `rate_limit_per_user` to set on newly created threads in a channel.
     /// This field is copied to the thread at creation time and does not live update
@@ -333,6 +412,9 @@ pub struct RESTPostAPIChannelMessageJSONBody {
     /// A poll!
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poll: Option<RESTAPIPoll>,
+    /// Custom client-side theme to share through the message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_client_theme: Option<APIMessageSharedClientTheme>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#create-message>
@@ -387,7 +469,12 @@ pub struct RESTGetAPIChannelMessageReactionUsersQuery {
 #[repr(u8)]
 pub enum ReactionType {
     Normal = 0,
-    Super = 1,
+    Burst = 1,
+}
+
+impl ReactionType {
+    #[allow(non_upper_case_globals)]
+    pub const Super: Self = Self::Burst;
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#get-reactions>
@@ -502,10 +589,28 @@ pub struct RESTPostAPIChannelInviteJSONBody {
     /// - The application must have the `EMBEDDED` flag
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_application_id: Option<String>,
+    /// User IDs that can see and accept the invite (max 1000).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_user_ids: Option<Vec<String>>,
+    /// Roles assigned to users who accept the invite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_ids: Option<Vec<String>>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#create-channel-invite>
 pub type RESTPostAPIChannelInviteResult = APIExtendedInvite;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTPostAPIChannelInviteFormDataBody {
+    #[serde(flatten)]
+    pub body: RESTPostAPIChannelInviteJSONBody,
+    /// CSV file of users allowed to accept the invite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_users_file: Option<Value>,
+    /// JSON stringified invite body for multipart requests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload_json: Option<String>,
+}
 
 /// See <https://discord.com/developers/docs/resources/channel#delete-channel-permission>
 pub type RESTDeleteAPIChannelPermissionResult = ();
@@ -522,6 +627,13 @@ pub type RESTPostAPIChannelFollowersResult = APIFollowedChannel;
 
 /// See <https://discord.com/developers/docs/resources/channel#trigger-typing-indicator>
 pub type RESTPostAPIChannelTypingResult = ();
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPutAPIChannelVoiceStatusJSONBody {
+    pub status: Option<String>,
+}
+
+pub type RESTPutAPIChannelVoiceStatusResult = ();
 
 /// See <https://discord.com/developers/docs/resources/message#get-channel-pins>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
@@ -597,8 +709,30 @@ pub struct RESTPostAPIChannelMessagesThreadsJSONBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_duration: Option<ThreadAutoArchiveDuration>,
     /// Amount of seconds a user has to wait before sending another message (0-21600)
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub rate_limit_per_user: Option<Option<u64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTAPIForumThreadMessageParams {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_user: Option<u64>,
+    pub allowed_mentions: Option<APIAllowedMentions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<RESTAPIAttachment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub components: Option<Vec<APIMessageTopLevelComponent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embeds: Option<Vec<APIEmbed>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flags: Option<MessageFlags>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticker_ids: Option<Vec<String>>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#start-thread-in-forum-or-media-channel>
@@ -610,10 +744,14 @@ pub struct RESTPostAPIGuildForumThreadsJSONBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_duration: Option<ThreadAutoArchiveDuration>,
     /// Amount of seconds a user has to wait before sending another message (0-21600)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_user: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub rate_limit_per_user: Option<Option<u64>>,
     /// The initial message of the thread
-    pub message: RESTPostAPIChannelMessageJSONBody,
+    pub message: RESTAPIForumThreadMessageParams,
     /// The IDs of the set of tags to apply to the thread; limited to 5
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_tags: Option<Vec<String>>,
@@ -623,19 +761,38 @@ pub struct RESTPostAPIGuildForumThreadsJSONBody {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RESTPostAPIGuildForumThreadsFormDataBody {
     /// 1-100 character thread name
-    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The amount of time in minutes to wait before automatically archiving the thread
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_duration: Option<ThreadAutoArchiveDuration>,
     /// Amount of seconds a user has to wait before sending another message (0-21600)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_user: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub rate_limit_per_user: Option<Option<u64>>,
     /// The initial message of the thread
-    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied_tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload_json: Option<String>,
+    #[serde(flatten)]
+    pub files: HashMap<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPostAPIGuildForumThreadsResult {
+    #[serde(flatten)]
+    pub thread: APIThreadChannel,
+    pub message: APIMessage,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#start-thread-from-message>
-pub type RESTPostAPIChannelMessagesThreadsResult = APIChannel;
+pub type RESTPostAPIChannelMessagesThreadsResult = APIThreadChannel;
 
 /// See <https://discord.com/developers/docs/resources/channel#start-thread-without-message>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -646,8 +803,12 @@ pub struct RESTPostAPIChannelThreadsJSONBody {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_archive_duration: Option<ThreadAutoArchiveDuration>,
     /// Amount of seconds a user has to wait before sending another message (0-21600)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_user: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub rate_limit_per_user: Option<Option<u64>>,
     /// The type of thread to create
     ///
     /// See <https://discord.com/developers/docs/resources/channel#channel-object-channel-types>
@@ -662,7 +823,7 @@ pub struct RESTPostAPIChannelThreadsJSONBody {
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#start-thread-without-message>
-pub type RESTPostAPIChannelThreadsResult = APIChannel;
+pub type RESTPostAPIChannelThreadsResult = APIThreadChannel;
 
 /// See <https://discord.com/developers/docs/resources/channel#join-thread>
 pub type RESTPutAPIChannelThreadMembersResult = ();

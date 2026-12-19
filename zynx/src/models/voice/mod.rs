@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 pub const VOICE_GATEWAY_VERSION: &str = "8";
 
@@ -35,6 +36,8 @@ pub enum VoiceOpcodes {
     ClientsConnect = 11,
     /// A client has disconnected from the voice channel
     ClientDisconnect = 13,
+    /// Indicate which voice data the client wants to receive.
+    MediaSinkWants = 15,
     /// A downgrade from the DAVE protocol is upcoming
     DavePrepareTransition = 21,
     /// Execute a previously announced protocol transition
@@ -87,6 +90,8 @@ pub enum VoiceCloseCodes {
     VoiceServerCrashed = 4_015,
     /// We didn't recognize your encryption
     UnknownEncryptionMode = 4_016,
+    /// The DAVE protocol must be used for this connection.
+    EndToEndEncryptionDAVEProtocolRequired = 4_017,
     /// You sent a malformed request
     BadRequest = 4_020,
     /// Disconnect due to rate limit exceeded. Should not reconnect
@@ -136,6 +141,7 @@ bitflags::bitflags! {
     #[allow(non_upper_case_globals)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct VoiceSpeakingFlags: u8 {
+            const None = 0;
     /// Normal transmission of voice audio
     const Microphone = 1 << 0;
     /// Transmission of context audio for video, no speaking indicator
@@ -162,6 +168,7 @@ pub enum VoiceSendPayload {
     VoiceDaveTransitionReady(VoiceDaveTransitionReady),
     VoiceHeartbeat(VoiceHeartbeat),
     VoiceIdentify(VoiceIdentify),
+    VoiceMediaSinkWants(VoiceMediaSinkWants),
     VoiceResume(VoiceResume),
     VoiceSelectProtocol(VoiceSelectProtocol),
     VoiceSpeakingSend(VoiceSpeakingSend),
@@ -360,7 +367,7 @@ pub struct VoiceHeartbeatData {
     /// The integer nonce
     pub t: i64,
     /// The last sequence number recieved
-    pub seq_ack: i64,
+    pub seq_ack: Option<i64>,
 }
 
 /// See <https://discord.com/developers/docs/topics/voice-connections#establishing-a-voice-udp-connection>
@@ -409,7 +416,7 @@ pub struct VoiceResumeData {
     /// Voice connection token
     pub token: String,
     /// Last recieved sequence number
-    pub seq_ack: i64,
+    pub seq_ack: Option<i64>,
 }
 
 /// See <https://discord.com/developers/docs/topics/voice-connections#speaking>
@@ -428,6 +435,22 @@ pub struct VoiceSpeakingSendData {
     pub delay: i64,
     /// SSRC identifier
     pub ssrc: i64,
+}
+
+/// See <https://discord.com/developers/docs/topics/voice-connections#media-sink-wants>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceMediaSinkWants {
+    pub op: VoiceOpcodes,
+    pub d: VoiceMediaSinkWantsData,
+}
+
+/// Per-SSRC quality requested from the voice gateway. Values range from 0 to 100.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct VoiceMediaSinkWantsData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub any: Option<u8>,
+    #[serde(flatten)]
+    pub ssrcs: HashMap<String, u8>,
 }
 
 /// See <https://daveprotocol.com/#dave_protocol_ready_for_transition-23>
@@ -509,6 +532,7 @@ crate::utils::serde::numeric_union!(VoiceSendPayload, "/op", {
     3 => VoiceHeartbeat,
     5 => VoiceSpeakingSend,
     7 => VoiceResume,
+    15 => VoiceMediaSinkWants,
     23 => VoiceDaveTransitionReady,
     31 => VoiceDaveMlsInvalidCommitWelcome,
 });

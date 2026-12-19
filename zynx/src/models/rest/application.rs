@@ -2,7 +2,10 @@
 // Adapted from discord-api-types (c) vladfrangu
 // Rust port and modifications (c) 2025 andrewdotdev
 
-use crate::models::payloads::application::{APIApplication, APIApplicationRoleConnectionMetadata};
+use crate::models::payloads::application::{
+    APIActivityInstance, APIApplication, APIApplicationRoleConnectionMetadata,
+    ApplicationWebhookEventStatus,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -30,6 +33,16 @@ pub struct RESTPatchCurrentApplicationJSONBody {
     pub icon: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_install_url: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub event_webhooks_url: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_webhooks_types: Option<Vec<crate::models::payloads::ApplicationWebhookEventType>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_webhooks_status: Option<ApplicationWebhookEventStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -48,3 +61,5 @@ pub struct RESTPatchCurrentApplicationJSONBody {
 
 /// See <https://discord.com/developers/docs/resources/application#edit-current-application>
 pub type RESTPatchCurrentApplicationResult = APIApplication;
+
+pub type RESTGetAPIApplicationActivityInstanceResult = APIActivityInstance;
