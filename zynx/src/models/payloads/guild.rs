@@ -13,7 +13,7 @@ use crate::models::payloads::gateway::PresenceUpdateReceiveStatus;
 use crate::models::payloads::oauth2::OAuth2Scopes;
 use crate::models::payloads::permissions::APIRole;
 use crate::models::payloads::sticker::APISticker;
-use crate::models::payloads::user::{APIAvatarDecorationData, APIUser};
+use crate::models::payloads::user::{APIAvatarDecorationData, APICollectibles, APIUser};
 use crate::models::rest::common::Locale;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,7 +104,12 @@ pub struct APIGuild {
     /// See <https://discord.com/developers/docs/resources/voice#voice-region-object>
     ///
     /// **Deprecated:** This field has been deprecated in favor of `rtc_region` on the channel.
-    pub region: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub region: Option<Option<String>>,
     /// ID of afk channel
     pub afk_channel_id: Option<String>,
     /// afk timeout in seconds, can be set to: `60`, `300`, `900`, `1800`, `3600`
@@ -193,7 +198,7 @@ pub struct APIGuild {
     /// Custom guild stickers
     ///
     /// See <https://discord.com/developers/docs/resources/sticker#sticker-object>
-    pub stickers: Vec<APISticker>,
+    pub stickers: Option<Vec<APISticker>>,
     /// Whether the guild has the boost progress bar enabled.
     pub premium_progress_bar_enabled: bool,
     /// The type of Student Hub the guild is
@@ -306,6 +311,7 @@ bitflags! {
     /// See <https://discord.com/developers/docs/resources/guild#guild-object-system-channel-flags>
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
     pub struct GuildSystemChannelFlags: u32 {
+        const None = 0;
         /// Suppress member join notifications
         const SuppressJoinNotifications = 1 << 0;
         /// Suppress server boost notifications
@@ -408,6 +414,9 @@ pub enum GuildFeature {
     /// Guild has access to create private threads
     #[serde(rename = "PRIVATE_THREADS")]
     PrivateThreads,
+    /// Guild has enabled requiring admin to prune members
+    #[serde(rename = "PRUNE_REQUIRES_ADMIN")]
+    PruneRequiresAdmin,
     /// Guild has disabled alerts for join raids in the configured safety alerts channel
     #[serde(rename = "RAID_ALERTS_DISABLED")]
     RaidAlertsDisabled,
@@ -446,6 +455,12 @@ pub enum GuildFeature {
     /// Guild is able to set gradient colors to roles
     #[serde(rename = "ENHANCED_ROLE_COLORS")]
     EnhancedRoleColors,
+    /// Guild permits guest members.
+    #[serde(rename = "GUESTS_ENABLED")]
+    GuestsEnabled,
+    /// Guild has migrated to the new pin messages permission.
+    #[serde(rename = "PIN_PERMISSION_MIGRATION_COMPLETE")]
+    PinPermissionMigrationComplete,
 }
 
 /// See <https://discord.com/developers/docs/resources/guild#guild-preview-object>
@@ -480,7 +495,8 @@ pub struct APIGuildPreview {
     /// Approximate number of online members in this guild
     pub approximate_presence_count: i64,
     /// The description for the guild
-    pub description: String,
+    #[serde(deserialize_with = "crate::utils::serde::present_nullable")]
+    pub description: Option<Option<String>>,
     /// Custom guild stickers
     pub stickers: Vec<APISticker>,
 }
@@ -517,6 +533,13 @@ pub struct APIBaseGuildMember {
     ///
     /// See <https://discord.com/developers/docs/resources/user#avatar-decoration-data-object>
     pub avatar_decoration_data: Option<Option<APIAvatarDecorationData>>,
+    /// User collectibles other than avatar decorations and profile effects.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub collectibles: Option<Option<APICollectibles>>,
 }
 
 /// See <https://discord.com/developers/docs/resources/guild#guild-member-object>
@@ -586,6 +609,7 @@ bitflags! {
     /// See <https://discord.com/developers/docs/resources/guild#guild-member-object-guild-member-flags>
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct GuildMemberFlags: u32 {
+        const None = 0;
         /// Member has left and rejoined the guild
         const DidRejoin = 1 << 0;
         /// Member has completed onboarding

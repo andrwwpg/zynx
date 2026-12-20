@@ -2,15 +2,18 @@
 // Adapted from discord-api-types (c) vladfrangu
 // Rust port and modifications (c) 2025 andrewdotdev
 
-use super::channel::RESTPutAPIChannelPermissionJSONBody;
+use super::channel::{
+    RESTPostAPIGuildChannelForumTagJSONBody, RESTPutAPIChannelPermissionJSONBody,
+};
 use super::common::Locale;
 use crate::models::payloads::{
     APIBan, APIChannel, APIExtendedInvite, APIGuild, APIGuildIntegration, APIGuildMember,
-    APIGuildMembershipScreening, APIGuildOnboarding, APIGuildOnboardingPromptOption,
-    APIGuildPreview, APIGuildWelcomeScreen, APIGuildWidget, APIGuildWidgetSettings, APIRole,
-    APIRoleColors, APIThreadList, APIVoiceRegion, GuildDefaultMessageNotifications,
-    GuildExplicitContentFilter, GuildFeature, GuildMFALevel, GuildSystemChannelFlags,
-    GuildVerificationLevel, GuildWidgetStyle,
+    APIGuildMembershipScreening, APIGuildOnboarding, APIGuildPreview, APIGuildWelcomeScreen,
+    APIGuildWidget, APIGuildWidgetSettings, APIMessageSearchIndexNotReadyResponse,
+    APIMessageSearchResult, APIRole, APIRoleColors, APIThreadList, APIVoiceRegion,
+    GuildDefaultMessageNotifications, GuildExplicitContentFilter, GuildFeature, GuildMFALevel,
+    GuildMemberFlags, GuildSystemChannelFlags, GuildVerificationLevel, GuildWidgetStyle,
+    MessageSearchAuthorType, MessageSearchEmbedType, MessageSearchHasType, MessageSearchSortMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -60,8 +63,12 @@ pub struct RESTAPIGuildCreatePartialChannel {
     //  | 'flags' | 'nsfw' | 'position' | 'rate_limit_per_user' | 'rtc_region' | 'topic' | 'type'
     //  | 'user_limit' | 'video_quality_mode'
     // >
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub available_tags: Option<Vec<APIGuildOnboardingPromptOption>>, // placeholder: tags type lives under payloads (APIGuildForumTag). Use your actual type here if named differently.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub available_tags: Option<Option<Vec<RESTPostAPIGuildChannelForumTagJSONBody>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bitrate: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -376,10 +383,19 @@ pub struct RESTPatchAPIGuildChannelPositionsJSONBodyItem {
     /// Channel id
     pub id: String,
     /// Sorting position of the channel
-    pub position: i32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub position: Option<Option<i32>>,
     /// Sync channel overwrites with the new parent, when moving to a new `parent_id`
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lock_permissions: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub lock_permissions: Option<Option<bool>>,
     /// The new parent id of this channel
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<Option<String>>,
@@ -397,6 +413,79 @@ pub type RESTGetAPIGuildThreadsResult = APIThreadList;
 
 /// See <https://discord.com/developers/docs/resources/guild#get-guild-member>
 pub type RESTGetAPIGuildMemberResult = APIGuildMember;
+
+/// Computed permissions for a guild member, represented as a stringified bitfield.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct RESTGetAPIGuildMemberPermissionsResult {
+    pub permissions: String,
+}
+
+/// Search filters for messages in a guild.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTGetAPIGuildMessagesSearchQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slop: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_type: Option<Vec<MessageSearchAuthorType>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mentions_role_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mention_everyone: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied_to_user_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied_to_message_id: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has: Option<Vec<MessageSearchHasType>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_type: Option<Vec<MessageSearchEmbedType>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_provider: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_hostname: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment_filename: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment_extension: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_by: Option<MessageSearchSortMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<MessageSearchSortOrder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_nsfw: Option<bool>,
+}
+
+#[derive(Debug, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageSearchSortOrder {
+    Asc,
+    Desc,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum RESTGetAPIGuildMessagesSearchResult {
+    IndexNotReady(APIMessageSearchIndexNotReadyResponse),
+    Results(APIMessageSearchResult),
+}
 
 /// See <https://discord.com/developers/docs/resources/guild#list-guild-members>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -490,6 +579,13 @@ pub struct RESTPatchAPIGuildMemberJSONBody {
     /// Timestamp of when the time out will be removed; until then, they cannot interact with the guild
     #[serde(skip_serializing_if = "Option::is_none")]
     pub communication_disabled_until: Option<Option<String>>,
+    /// Member flags that can be changed through this endpoint.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::utils::serde::flags_numeric_opt"
+    )]
+    pub flags: Option<GuildMemberFlags>,
 }
 
 /// See <https://discord.com/developers/docs/resources/guild#add-guild-member>
@@ -650,8 +746,12 @@ pub struct RESTPatchAPIGuildRolePositionsJSONBodyItem {
     /// Role id
     pub id: String,
     /// Sorting position of the role
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub position: Option<i32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub position: Option<Option<i32>>,
 }
 
 /// See <https://discord.com/developers/docs/resources/guild#modify-guild-role-positions>
@@ -693,6 +793,12 @@ pub struct RESTPatchAPIGuildRoleJSONBody {
 
 /// See <https://discord.com/developers/docs/resources/guild#get-guild-role>
 pub type RESTGetAPIGuildRoleResult = APIRole;
+
+/// Computed permissions for a guild role, represented as a stringified bitfield.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct RESTGetAPIGuildRolePermissionsResult {
+    pub permissions: String,
+}
 
 /// See <https://discord.com/developers/docs/resources/guild#modify-guild-role>
 pub type RESTPatchAPIGuildRoleResult = APIRole;

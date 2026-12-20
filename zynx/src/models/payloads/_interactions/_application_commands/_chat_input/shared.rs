@@ -29,8 +29,13 @@ pub enum ApplicationCommandOptionType {
 pub struct APIApplicationCommandOptionChoice<ValueType = OptionChoiceValue> {
     pub name: String,
     pub name_localizations: Option<LocalizationMap>,
+    /// Resolved name for the requested locale, included in command responses.
+    pub name_localized: Option<String>,
     pub value: ValueType,
 }
+
+pub type APIApplicationCommandOptionChoiceResponse<ValueType = OptionChoiceValue> =
+    APIApplicationCommandOptionChoice<ValueType>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]

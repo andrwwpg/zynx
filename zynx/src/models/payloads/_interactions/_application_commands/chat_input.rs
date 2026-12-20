@@ -49,6 +49,8 @@ pub enum APIApplicationCommandBasicOption {
     User(APIApplicationCommandUserOption),
 }
 
+pub type APIApplicationCommandBasicOptionResponse = APIApplicationCommandBasicOption;
+
 /// Union of all option definitions (basic + subcommand/group).
 ///
 /// See <https://discord.com/developers/docs/interactions/application-commands#application-command-object-application-command-option-structure>
@@ -59,6 +61,8 @@ pub enum APIApplicationCommandOption {
     SubcommandGroup(APIApplicationCommandSubcommandGroupOption),
     Subcommand(APIApplicationCommandSubcommandOption),
 }
+
+pub type APIApplicationCommandOptionResponse = APIApplicationCommandOption;
 
 /// Union of interaction data option values for chat input interactions.
 /// The concrete shape depends on the `InteractionType` (e.g., autocomplete vs execution).

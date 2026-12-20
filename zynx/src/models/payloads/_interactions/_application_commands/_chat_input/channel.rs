@@ -8,13 +8,13 @@ use crate::models::payloads::_application_commands::_chat_input::base::{
     APIApplicationCommandOptionBase, APIInteractionDataOptionBase,
 };
 use crate::models::payloads::_application_commands::_chat_input::shared::ApplicationCommandOptionType;
-use crate::models::payloads::channel::ChannelType;
+use crate::models::payloads::channel::ApplicationCommandOptionAllowedChannelType;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIApplicationCommandChannelOption {
     #[serde(flatten)]
     pub base: APIApplicationCommandOptionBase<ApplicationCommandOptionType>,
-    pub channel_types: Option<Vec<ChannelType>>,
+    pub channel_types: Option<Vec<ApplicationCommandOptionAllowedChannelType>>,
 }
 
 pub type APIApplicationCommandInteractionDataChannelOption =

@@ -4,6 +4,7 @@
 
 //! Types extracted from <https://discord.com/developers/docs/resources/invite>
 
+use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 use serde_repr::{Deserialize_repr, Serialize_repr};
 
@@ -11,7 +12,6 @@ use crate::models::payloads::application::APIApplication;
 use crate::models::payloads::channel::APIInviteChannel;
 use crate::models::payloads::guild::{GuildFeature, GuildNSFWLevel, GuildVerificationLevel};
 use crate::models::payloads::guild_scheduled_event::APIGuildScheduledEvent;
-use crate::models::payloads::stage_instance::APIInviteStageInstance;
 use crate::models::payloads::user::APIUser;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,11 +79,41 @@ pub struct APIInvite {
     ///
     /// **Deprecated:**
     /// [discord-api-docs#4479](https://github.com/discord/discord-api-docs/pull/4479)
-    pub stage_instance: Option<APIInviteStageInstance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage_instance: Option<()>,
     /// The guild scheduled event data, returned from the `GET /invites/<code>` endpoint when `guild_scheduled_event_id` is a valid guild scheduled event id
     pub guild_scheduled_event: Option<APIGuildScheduledEvent>,
     /// The invite type
     pub r#type: InviteType,
+    /// Flags combined as a bitfield.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::utils::serde::flags_numeric_opt"
+    )]
+    pub flags: Option<InviteFlags>,
+    /// Roles assigned to the user upon accepting the invite.
+    pub roles: Option<Vec<APIInviteRole>>,
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+    pub struct InviteFlags: u32 {
+        const None = 0;
+        const IsGuestInvite = 1 << 0;
+    }
+}
+
+/// Role details included with an invite when roles are assigned on acceptance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct APIInviteRole {
+    pub color: u32,
+    pub colors: crate::models::payloads::permissions::APIRoleColors,
+    pub icon: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub position: i32,
+    pub unicode_emoji: Option<String>,
 }
 
 /// See <https://discord.com/developers/docs/resources/invite#invite-object-invite-types>
@@ -142,7 +172,8 @@ pub struct APIExtendedInvite {
     ///
     /// **Deprecated:**
     /// [discord-api-docs#4479](https://github.com/discord/discord-api-docs/pull/4479)
-    pub stage_instance: Option<APIInviteStageInstance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage_instance: Option<()>,
     /// The guild scheduled event data, returned from the `GET /invites/<code>` endpoint when `guild_scheduled_event_id` is a valid guild scheduled event id
     pub guild_scheduled_event: Option<APIGuildScheduledEvent>,
     /// The invite type
@@ -157,6 +188,15 @@ pub struct APIExtendedInvite {
     pub temporary: bool,
     /// When this invite was created
     pub created_at: String,
+    /// Flags combined as a bitfield.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::utils::serde::flags_numeric_opt"
+    )]
+    pub flags: Option<InviteFlags>,
+    /// Roles assigned to the user upon accepting the invite.
+    pub roles: Option<Vec<APIInviteRole>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

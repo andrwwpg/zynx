@@ -2,7 +2,9 @@
 // Adapted from discord-api-types (c) vladfrangu
 // Rust port and modifications (c) 2025 andrewdotdev
 
-use crate::models::payloads::{APIApplication, APIGuild, APIUser, APIWebhook, OAuth2Scopes};
+use crate::models::payloads::{
+    APIApplication, APIGuild, APIUser, APIWebhook, ApplicationIntegrationType, OAuth2Scopes,
+};
 use serde::{Deserialize, Serialize};
 
 /// See <https://discord.com/developers/docs/topics/oauth2#get-current-bot-application-information>
@@ -34,6 +36,12 @@ pub struct RESTOAuth2AuthorizationQuery {
     pub state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>, // 'consent' | 'none'
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub integration_type: Option<ApplicationIntegrationType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_challenge: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_challenge_method: Option<String>,
 }
 
 /// See <https://discord.com/developers/docs/topics/oauth2#authorization-code-grant-token-revocation-example>
@@ -50,6 +58,7 @@ pub struct RESTPostOAuth2AuthorizationQueryResult {
     pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    pub iss: String,
 }
 
 /// **Deprecated:** Use [`RESTPostOAuth2AuthorizationQueryResult`](crate::models::rest::oauth2::RESTPostOAuth2AuthorizationQueryResult) instead
@@ -69,6 +78,8 @@ pub struct RESTPostOAuth2AccessTokenURLEncodedData {
     pub client_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_verifier: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -99,6 +110,12 @@ impl<'de> Deserialize<'de> for RESTOAuth2TokenOptionalClientCredentials {
             )),
         }
     }
+}
+
+/// Client authentication for public clients using the `none` method.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTOAuth2TokenPublicClientCredentials {
+    pub client_id: String,
 }
 
 /// See <https://discord.com/developers/docs/topics/oauth2#authorization-code-grant-access-token-response>
@@ -148,6 +165,8 @@ pub struct RESTOAuth2ImplicitAuthorizationURLFragmentResult {
     pub token_type: String,
     pub expires_in: i32,
     pub scope: String,
+    pub state: Option<String>,
+    pub iss: String,
 }
 
 /// See <https://discord.com/developers/docs/topics/oauth2#client-credentials-grant>
@@ -157,7 +176,40 @@ pub struct RESTPostOAuth2ClientCredentialsURLEncodedData {
     pub scope: String,
 }
 
-pub type RESTPostOAuth2ClientCredentialsResult = RESTOAuth2ImplicitAuthorizationURLFragmentResult;
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPostOAuth2ClientCredentialsResult {
+    pub access_token: String,
+    pub token_type: String,
+    pub expires_in: i32,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPostOAuth2DeviceAuthorizationURLEncodedData {
+    pub scope: String,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPostOAuth2DeviceAuthorizationResult {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: String,
+    pub expires_in: i32,
+    pub interval: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RESTPostOAuth2DeviceCodeURLEncodedData {
+    pub grant_type: String,
+    pub device_code: String,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+}
+
+pub type RESTPostOAuth2DeviceCodeResult = RESTPostOAuth2AccessTokenResult;
 
 /// See <https://discord.com/developers/docs/topics/oauth2#bot-authorization-flow-bot-auth-parameters>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -165,7 +217,8 @@ pub struct RESTOAuth2BotAuthorizationQuery {
     /// Your app's client id
     pub client_id: String,
     /// Needs to include bot for the bot flow
-    pub scope: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
     /// The permissions you're requesting
     ///
     /// See <https://discord.com/developers/docs/topics/permissions>
@@ -177,6 +230,8 @@ pub struct RESTOAuth2BotAuthorizationQuery {
     /// `true` or `false`—disallows the user from changing the guild dropdown
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disable_guild_select: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub integration_type: Option<ApplicationIntegrationType>,
 }
 
 /// See <https://discord.com/developers/docs/topics/oauth2#advanced-bot-authorization>
@@ -195,6 +250,8 @@ pub struct RESTOAuth2AdvancedBotAuthorizationQuery {
     pub response_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub integration_type: Option<ApplicationIntegrationType>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -202,6 +259,7 @@ pub struct RESTOAuth2AdvancedBotAuthorizationQueryResult {
     pub code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    pub iss: String,
     pub guild_id: String,
     pub permissions: String,
 }

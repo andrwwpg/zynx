@@ -26,9 +26,14 @@ pub struct APIWebhook {
     /// See <https://discord.com/developers/docs/resources/webhook#webhook-object-webhook-types>
     pub r#type: WebhookType,
     /// The guild id this webhook is for
-    pub guild_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub guild_id: Option<Option<String>>,
     /// The channel id this webhook is for
-    pub channel_id: String,
+    pub channel_id: Option<String>,
     /// The user this webhook was created by (not returned when getting a webhook with its token)
     ///
     /// See <https://discord.com/developers/docs/resources/user#user-object>
@@ -100,6 +105,16 @@ pub enum APIWebhookEventBody {
         /// Data for the event. The shape depends on the event type
         data: APIWebhookEventEntitlementCreateData,
     },
+    #[serde(rename = "ENTITLEMENT_DELETE")]
+    EntitlementDelete {
+        timestamp: String,
+        data: APIWebhookEventEntitlementDeleteData,
+    },
+    #[serde(rename = "ENTITLEMENT_UPDATE")]
+    EntitlementUpdate {
+        timestamp: String,
+        data: APIWebhookEventEntitlementUpdateData,
+    },
     #[serde(rename = "QUEST_USER_ENROLLMENT")]
     QuestUserEnrollment {
         /// Timestamp of when the event occurred in ISO8601 format
@@ -128,6 +143,8 @@ pub struct APIWebhookEventApplicationDeauthorizedData {
 }
 
 pub type APIWebhookEventEntitlementCreateData = APIEntitlement;
+pub type APIWebhookEventEntitlementDeleteData = APIEntitlement;
+pub type APIWebhookEventEntitlementUpdateData = APIEntitlement;
 
 pub type APIWebhookEventQuestUserEnrollmentData = ();
 
@@ -175,6 +192,10 @@ pub enum ApplicationWebhookEventType {
     /// Entitlement was created
     #[serde(rename = "ENTITLEMENT_CREATE")]
     EntitlementCreate,
+    #[serde(rename = "ENTITLEMENT_UPDATE")]
+    EntitlementUpdate,
+    #[serde(rename = "ENTITLEMENT_DELETE")]
+    EntitlementDelete,
     /// User was added to a Quest (currently unavailable)
     #[serde(rename = "QUEST_USER_ENROLLMENT")]
     QuestUserEnrollment,

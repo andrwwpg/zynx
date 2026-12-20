@@ -30,6 +30,9 @@ pub enum OAuth2Scopes {
     /// See <https://discord.com/developers/docs/resources/user#get-current-user>
     #[serde(rename = "identify")]
     Identify,
+    /// Allows approved applications to read a user's Nitro subscription type.
+    #[serde(rename = "identify.premium")]
+    IdentifyPremium,
     /// Allows [`/users/@me/guilds`](https://discord.com/developers/docs/resources/user#get-current-user-guilds)
     /// to return basic information about all of a user's guilds
     ///

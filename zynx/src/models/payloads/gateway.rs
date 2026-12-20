@@ -6,7 +6,9 @@ use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
 use serde_repr::{Deserialize_repr, Serialize_repr};
 
-use crate::models::payloads::{APIThreadChannel, APIThreadMember};
+use crate::models::payloads::{
+    APIGuildMember, APIThreadChannel, APIThreadMember, ThreadMemberFlags,
+};
 
 /// Types extracted from
 ///  - <https://discord.com/developers/docs/topics/gateway>
@@ -110,6 +112,8 @@ pub struct GatewayPresenceClientStatus {
     pub mobile: Option<PresenceUpdateReceiveStatus>,
     /// The user's status set for an active web (browser, bot account) application session
     pub web: Option<PresenceUpdateReceiveStatus>,
+    /// The user's status set for an active virtual reality application session
+    pub vr: Option<PresenceUpdateReceiveStatus>,
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#activity-object-activity-structure>
@@ -268,6 +272,7 @@ pub struct GatewayActivityAssets {
     pub small_image: Option<String>,
     pub small_text: Option<String>,
     pub small_url: Option<String>,
+    pub invite_cover_image: Option<String>,
 }
 
 /// See <https://discord.com/developers/docs/topics/gateway-events#activity-object-activity-secrets>
@@ -333,9 +338,20 @@ pub struct GatewayThreadMembersUpdate {
     /// The approximate member count of the thread, does not count above 50 even if there are more members
     pub member_count: i64,
     /// The members that were added to the thread
-    pub added_members: Option<Vec<APIThreadMember>>,
+    pub added_members: Option<Vec<GatewayThreadMembersUpdateAddedMember>>,
     /// The ids of the members that were removed from the thread
     pub removed_member_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GatewayThreadMembersUpdateAddedMember {
+    pub id: Option<String>,
+    pub user_id: Option<String>,
+    pub join_timestamp: String,
+    #[serde(with = "crate::utils::serde::flags_numeric")]
+    pub flags: ThreadMemberFlags,
+    pub member: APIGuildMember,
+    pub presence: Option<Option<GatewayGuildMembersChunkPresence>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

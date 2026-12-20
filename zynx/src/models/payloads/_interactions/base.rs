@@ -194,6 +194,7 @@ pub struct APIInteractionDataResolvedChannelBase {
     #[serde(rename = "type")]
     pub r#type: ChannelType,
     pub permissions: String,
+    pub app_permissions: Option<String>,
 }
 
 /// See <https://discord.com/developers/docs/resources/channel#channel-object>

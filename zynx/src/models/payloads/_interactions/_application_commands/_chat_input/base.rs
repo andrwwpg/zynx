@@ -20,7 +20,14 @@ pub struct APIApplicationCommandOptionBase<T = ApplicationCommandOptionType> {
     pub description: String,
     pub description_localizations: Option<LocalizationMap>,
     pub required: Option<bool>,
+    /// Resolved name for the requested locale, included in command responses.
+    pub name_localized: Option<String>,
+    /// Resolved description for the requested locale, included in command responses.
+    pub description_localized: Option<String>,
 }
+
+pub type APIApplicationCommandOptionBaseResponse<T = ApplicationCommandOptionType> =
+    APIApplicationCommandOptionBase<T>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIInteractionDataOptionBase<D, T = ApplicationCommandOptionType> {

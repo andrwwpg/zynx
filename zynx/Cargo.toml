@@ -19,6 +19,7 @@ crate-type = ["rlib"]
 default = []
 examples = ["dotenvy"]
 voice = ["dep:davey", "dep:chacha20poly1305"]
+lavalink = []
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }

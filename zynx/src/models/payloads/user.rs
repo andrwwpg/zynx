@@ -79,6 +79,7 @@ bitflags::bitflags! {
     #[allow(non_upper_case_globals)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct UserFlags: u64 {
+    const None = 0;
     /// Discord Employee
     const Staff = 1 << 0;
     /// Partnered Server Owner
@@ -258,11 +259,29 @@ pub enum ConnectionVisibility {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct APIApplicationRoleConnection {
     /// The vanity name of the platform a bot has connected (max 50 characters)
-    pub platform_name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub platform_name: Option<Option<String>>,
     /// The username on the platform a bot has connected (max 100 characters)
-    pub platform_username: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::utils::serde::present_nullable"
+    )]
+    pub platform_username: Option<Option<String>>,
     /// Object mapping application role connection metadata keys to their `string`-ified value (max 100 characters) for the user on the platform a bot has connected
-    pub metadata: std::collections::HashMap<String, serde_json::Value>,
+    pub metadata:
+        Option<std::collections::HashMap<String, APIApplicationRoleConnectionMetadataValue>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum APIApplicationRoleConnectionMetadataValue {
+    Number(serde_json::Number),
+    String(String),
 }
 
 /// See <https://discord.com/developers/docs/resources/user#avatar-decoration-data-object>

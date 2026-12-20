@@ -100,6 +100,7 @@ pub enum AuditLogEvent {
     ChannelOverwriteCreate = 13,
     ChannelOverwriteUpdate = 14,
     ChannelOverwriteDelete = 15,
+    ChannelPositionUpdate = 16,
 
     MemberKick = 20,
     MemberPrune = 21,
@@ -114,6 +115,7 @@ pub enum AuditLogEvent {
     RoleCreate = 30,
     RoleUpdate = 31,
     RoleDelete = 32,
+    RolePositionUpdate = 33,
 
     InviteCreate = 40,
     InviteUpdate = 41,
@@ -176,6 +178,8 @@ pub enum AuditLogEvent {
 
     HomeSettingsCreate = 190,
     HomeSettingsUpdate = 191,
+    VoiceChannelStatusCreate = 192,
+    VoiceChannelStatusDelete = 193,
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -215,6 +219,10 @@ pub struct APIAuditLogOptions {
 
     /// Type of integration which performed the action (kick/role update)
     pub integration_type: Option<APIGuildIntegrationType>,
+    /// Application whose permissions were targeted.
+    pub application_id: Option<Snowflake>,
+    /// New voice channel status.
+    pub status: Option<String>,
 }
 
 /// "0" for role, "1" for member (stringly-typed by Discord).
@@ -363,6 +371,14 @@ mod audit_log_change_key_known {
             AuditLogChangeKeyKnown::EmojiName => "emoji_name",
             AuditLogChangeKeyKnown::UserId => "user_id",
             AuditLogChangeKeyKnown::PreferredLocaleKey => "preferred_locale",
+            AuditLogChangeKeyKnown::DefaultChannelIds => "default_channel_ids",
+            AuditLogChangeKeyKnown::Mode => "mode",
+            AuditLogChangeKeyKnown::Prompts => "prompts",
+            AuditLogChangeKeyKnown::Options => "options",
+            AuditLogChangeKeyKnown::Title => "title",
+            AuditLogChangeKeyKnown::SingleSelect => "single_select",
+            AuditLogChangeKeyKnown::Required => "required",
+            AuditLogChangeKeyKnown::InOnboarding => "in_onboarding",
         })
     }
 
@@ -464,6 +480,14 @@ mod audit_log_change_key_known {
             "user_id" => AuditLogChangeKeyKnown::UserId,
             #[allow(unreachable_patterns)]
             "preferred_locale" => AuditLogChangeKeyKnown::PreferredLocaleKey,
+            "default_channel_ids" => AuditLogChangeKeyKnown::DefaultChannelIds,
+            "mode" => AuditLogChangeKeyKnown::Mode,
+            "prompts" => AuditLogChangeKeyKnown::Prompts,
+            "options" => AuditLogChangeKeyKnown::Options,
+            "title" => AuditLogChangeKeyKnown::Title,
+            "single_select" => AuditLogChangeKeyKnown::SingleSelect,
+            "required" => AuditLogChangeKeyKnown::Required,
+            "in_onboarding" => AuditLogChangeKeyKnown::InOnboarding,
             _ => return Err(D::Error::custom("unknown audit log change key")),
         })
     }
@@ -566,6 +590,14 @@ pub enum AuditLogChangeKeyKnown {
     UserId,
     /// Duplicate for clarity when the changed key is the guild's preferred locale.
     PreferredLocaleKey,
+    DefaultChannelIds,
+    Mode,
+    Prompts,
+    Options,
+    Title,
+    SingleSelect,
+    Required,
+    InOnboarding,
 }
 
 // -------------------------------------------------------------------------------------------------

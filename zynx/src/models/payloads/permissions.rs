@@ -19,7 +19,7 @@ pub struct APIRole {
     /// **Note:** `color` will still be returned by the API, but using the `colors` field is recommended when doing requests.
     pub color: u32,
     /// The role's colors
-    pub colors: Option<APIRoleColors>,
+    pub colors: APIRoleColors,
     /// If this role is pinned in the user listing
     pub hoist: bool,
     /// The role icon hash
@@ -65,6 +65,7 @@ bitflags! {
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     #[serde(transparent)]
     pub struct RoleFlags: u32 {
+        const None = 0;
         /// Role can be selected by members in an onboarding prompt
         const InPrompt = 1 << 0;
     }

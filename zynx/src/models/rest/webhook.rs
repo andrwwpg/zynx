@@ -210,6 +210,13 @@ pub struct RESTGetAPIWebhookWithTokenMessageQuery {
     pub thread_id: Option<String>,
 }
 
+/// See <https://docs.discord.com/developers/resources/webhook#delete-webhook-message-query-string-params>
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RESTDeleteAPIWebhookWithTokenMessageQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+}
+
 /// See <https://discord.com/developers/docs/resources/webhook#edit-webhook-message>
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RESTPatchAPIWebhookWithTokenMessageJSONBody {

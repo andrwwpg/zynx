@@ -18,6 +18,9 @@ pub struct RESTPostAPISoundboardSendSoundJSONBody {
     pub source_guild_id: Option<String>,
 }
 
+/// Current name for [`RESTPostAPISoundboardSendSoundJSONBody`].
+pub type RESTPostAPISendSoundboardSoundJSONBody = RESTPostAPISoundboardSendSoundJSONBody;
+
 /// See <https://discord.com/developers/docs/resources/soundboard#list-soundboard-default-sounds>
 pub type RESTGetAPISoundboardDefaultSoundsResult = Vec<APISoundboardSound>;
 
